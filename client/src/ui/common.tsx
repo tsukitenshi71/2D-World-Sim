@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { hexToRgb, overviewPixel } from '../../../shared/render/palette.ts';
+import { biomeRgb, overviewPixel } from '../../../shared/render/palette.ts';
 import { SPEEDS, dateFromTick, daylight, seasonalSwing, type WorldDate } from '../../../shared/sim/clock.ts';
 import type { WorldEvent } from '../../../shared/protocol.ts';
 import type { ClientState, WorldClient } from '../net/client.ts';
@@ -133,7 +133,7 @@ export function Minimap({ client, s, view, size = 180, onJump, night }: {
         dirty.current = false;
         lastPaint = now;
         const img = ctx.createImageData(w, h);
-        const rgb = reg.biomes.map((b) => hexToRgb(b.color));
+        const rgb = reg.biomes.map(biomeRgb);
         const swing = d ? Math.round(seasonalSwing(d.yearProgress) * 6) / 6 : 0;
         for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
           const tx = Math.floor((x / w) * grid.width);

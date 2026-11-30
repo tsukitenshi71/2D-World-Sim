@@ -9,6 +9,7 @@ const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftsha
 const p = await b.newPage({ viewport: { width: 1280, height: 800 } });
 const errors = [];
 p.on('pageerror', (e) => errors.push(e.stack.split('\n').slice(0,4).join(' | ')));
+p.on('console', (m) => (m.type() === 'error' || m.type() === 'warning') && errors.push(m.text().slice(0, 600)));
 await p.goto('file://' + resolve('reports/demo/index.html'));
 await p.waitForFunction(() => window.__aiworld?.ready(), null, { timeout: 30000 });
 await p.evaluate((seed) => {
@@ -48,5 +49,5 @@ await shot('detail', 16, 1);
 await shot('close', 32, 1);
 await shot('autumn', 16, 2);
 await shot('winter', 16, 3);
-console.log('target', target, 'errors', errors);
+console.log('target', target, 'errors', [...new Set(errors)].slice(0, 6));
 await b.close();

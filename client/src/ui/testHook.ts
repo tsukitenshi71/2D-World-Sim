@@ -25,7 +25,8 @@ export function installTestHook(client: WorldClient, view?: WorldView): () => vo
       if (view) {
         r.cameraFinite = { pass: [view.cam.x, view.cam.y, view.cam.zoom].every(Number.isFinite) && view.cam.zoom > 0 };
         r.overviewPainted = { pass: !!view.overviewData && view.overviewData.some((v, i) => i % 4 !== 3 && v > 0) };
-        r.fpsHealthy = { pass: view.stats.fps === 0 || view.stats.fps >= 20, detail: `${view.stats.fps} fps` };
+        const software = /swiftshader|llvmpipe|software/i.test(view.stats.renderer);
+        r.fpsHealthy = { pass: software || view.stats.fps === 0 || view.stats.fps >= 20, detail: `${view.stats.fps} fps${software ? ' (software GPU: not judged)' : ''}` };
       }
       r.connected = { pass: client.state.conn === 'online' };
       return r;

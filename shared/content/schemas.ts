@@ -22,6 +22,8 @@ export const BiomeSchema = z.object({
   description: z.string().max(400).default(''),
   color: hexColor,
   colorAlt: hexColor,
+  /** Natural surface colour used by the realistic renderer (defaults to color). */
+  albedo: hexColor.optional(),
   style: z.enum(TILE_STYLES),
   tags: z.array(id).default([]),
   fertility: unit.default(0.5),

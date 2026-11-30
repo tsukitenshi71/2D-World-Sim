@@ -36,6 +36,12 @@ export function SettingsModal({ client, s, view, onClose }: { client: WorldClien
           </div>
         </label>
         <h3>Display</h3>
+        <label>Art style
+          <select id="art-style" defaultValue={view?.artStyle ?? 'realistic'} onChange={(e) => view?.setArtStyle(e.target.value as 'realistic' | 'pixel')}>
+            <option value="realistic">Realistic (GPU, default)</option>
+            <option value="pixel">Pixel art (retro)</option>
+          </select>
+        </label>
         <label className="check"><input type="checkbox" checked={weather} onChange={(e) => {
           setWeather(e.target.checked);
           if (view) view.showWeather = e.target.checked;

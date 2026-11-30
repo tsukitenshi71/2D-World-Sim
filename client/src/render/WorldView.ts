@@ -11,6 +11,17 @@ import { CHUNK, effectiveTemperature, type WorldGrid } from '../../../shared/wor
 import type { EditTool } from '../../../shared/edits.ts';
 import type { WorldClient } from '../net/client.ts';
 import { CHUNK_PX, TILE_PX, paintChunk, type ArtEnv } from './tileArt.ts';
+import { RealisticTerrain } from './realistic.ts';
+
+export type ArtStyle = 'realistic' | 'pixel';
+
+function savedStyle(): ArtStyle {
+  try {
+    return localStorage.getItem('aiworld.artStyle') === 'pixel' ? 'pixel' : 'realistic';
+  } catch {
+    return 'realistic';
+  }
+}
 
 export type ToolId = 'inspect' | EditTool;
 
@@ -82,7 +93,10 @@ export class WorldView {
   onInspect?: (t: { x: number; y: number }) => void;
   onCamera?: () => void;
   showWeather = true;
-  stats = { fps: 0, detailChunks: 0, painted: 0 };
+  artStyle: ArtStyle = savedStyle();
+  private terrain: RealisticTerrain | null = null;
+  private mobile = false;
+  stats = { fps: 0, detailChunks: 0, painted: 0, resolution: 1, renderer: '' };
 
   private el: HTMLElement;
   private client: WorldClient;
@@ -95,12 +109,18 @@ export class WorldView {
   async init(): Promise<void> {
     await this.app.init({
       resizeTo: this.el, background: '#0b1626', antialias: false, autoDensity: true,
-      resolution: Math.min(window.devicePixelRatio || 1, 2), preference: 'webgl', powerPreference: 'high-performance',
+      resolution: matchMedia('(pointer: coarse)').matches ? Math.min(window.devicePixelRatio || 1, 1.25) : Math.min(window.devicePixelRatio || 1, 2), preference: 'webgl', powerPreference: 'high-performance',
     });
     if (this.disposed) return;
     this.el.appendChild(this.app.canvas);
+    try {
+      const gl = (this.app.renderer as unknown as { gl?: WebGL2RenderingContext }).gl;
+      const ext = gl?.getExtension('WEBGL_debug_renderer_info');
+      this.stats.renderer = gl && ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : '';
+    } catch { /* ignore */ }
     this.app.canvas.style.touchAction = 'none';
-    this.lodDetail.max = matchMedia('(pointer: coarse)').matches ? 80 : 200;
+    this.mobile = matchMedia('(pointer: coarse)').matches;
+    this.lodDetail.max = this.mobile ? 80 : 200;
     this.world.addChild(this.midLayer, this.detailLayer, this.fxLayer, this.brush);
     this.nightOverlay.blendMode = 'multiply';
     this.screenLayer.addChild(this.nightOverlay);
@@ -137,7 +157,27 @@ export class WorldView {
       lod.map.clear();
     }
     this.buildOverview();
+    this.buildTerrain();
     if (first || !sameSize) this.fitWorld();
+  }
+
+  private buildTerrain(): void {
+    this.terrain?.destroy();
+    this.terrain = null;
+    if (this.artStyle !== 'realistic' || !this.grid || !this.reg) return;
+    this.terrain = new RealisticTerrain(this.grid, this.reg, this.env.seedHash, this.mobile);
+    this.world.addChildAt(this.terrain.mesh, 0);
+  }
+
+  /** Switch between the realistic shader renderer and the pixel-art painter. */
+  setArtStyle(style: ArtStyle): void {
+    if (style === this.artStyle) return;
+    this.artStyle = style;
+    try {
+      localStorage.setItem('aiworld.artStyle', style);
+    } catch { /* ignore */ }
+    this.buildTerrain();
+    for (const lod of [this.lodDetail, this.lodMid]) for (const e of lod.map.values()) e.stale = true;
   }
 
   private buildOverview(): void {
@@ -166,6 +206,7 @@ export class WorldView {
   private onChunks(chunks: number[]): void {
     const g = this.grid;
     if (!g) return;
+    this.terrain?.updateChunks(chunks);
     for (const c of chunks) {
       const cx = c % g.chunksX;
       const cy = Math.floor(c / g.chunksX);
@@ -276,12 +317,46 @@ export class WorldView {
       this.overviewLastUpload = now;
     }
 
-    this.updateDetail(now);
-    this.updateNight(date.timeOfDay, sw, sh);
-    this.updateSparkles();
+    const realistic = !!this.terrain;
+    if (this.overviewSprite) this.overviewSprite.visible = !realistic;
+    this.detailLayer.visible = !realistic;
+    this.midLayer.visible = !realistic;
+    this.fxLayer.visible = !realistic;
+    if (realistic) {
+      this.terrain!.flush(now);
+      this.terrain!.setFrame({
+        time: now / 1000, day: date.timeOfDay, swing, season: date.seasonIndex, zoomTilePx: this.cam.zoom * TILE_PX,
+        cloud: 0.35 + 0.4 * valueNoise(now / 60000, 0, 1, this.env.seedHash),
+      });
+      this.nightOverlay.visible = false;
+      this.stats.detailChunks = 1;
+    } else {
+      this.updateDetail(now);
+      this.updateNight(date.timeOfDay, sw, sh);
+      this.updateSparkles();
+    }
     this.updateWeather(now, date.seasonIndex, sw, sh);
     this.updateBrush();
     this.stats.fps = Math.round(this.app.ticker.FPS);
+    this.adaptQuality(now);
+  }
+
+  private lastAdapt = 0;
+  /** Dynamic resolution: drop render resolution on slow GPUs, raise it again when there is headroom. */
+  private adaptQuality(now: number): void {
+    if (now - this.lastAdapt < 2500 || !this.terrain) return;
+    this.lastAdapt = now;
+    const r = this.app.renderer;
+    const fps = this.app.ticker.FPS;
+    const max = matchMedia('(pointer: coarse)').matches ? Math.min(window.devicePixelRatio || 1, 1.25) : Math.min(window.devicePixelRatio || 1, 2);
+    let next = r.resolution;
+    if (fps < 28) next = Math.max(0.5, r.resolution - 0.25);
+    else if (fps > 55 && r.resolution < max) next = Math.min(max, r.resolution + 0.25);
+    if (next !== r.resolution) {
+      r.resolution = next;
+      r.resize(this.app.screen.width, this.app.screen.height, next);
+    }
+    this.stats.resolution = next;
   }
 
   private updateDetail(now: number): void {

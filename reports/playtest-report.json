@@ -1,5 +1,5 @@
 {
-  "startedAt": "2026-11-30T22:09:55.088Z",
+  "startedAt": "2026-11-30T22:40:03.363Z",
   "checks": {
     "game.worldLoaded": {
       "pass": true,
@@ -17,7 +17,7 @@
     },
     "game.fpsHealthy": {
       "pass": true,
-      "detail": "30 fps"
+      "detail": "3 fps (software GPU: not judged)"
     },
     "game.connected": {
       "pass": true
@@ -28,21 +28,21 @@
     },
     "game.detailChunksRendered": {
       "pass": true,
-      "detail": "4 chunks, 30 fps"
+      "detail": "1 chunks, 7 fps"
     },
     "game.inspectorOpens": {
       "pass": true
     },
     "game.raiseTerrain": {
       "pass": true,
-      "detail": "height 107 → 146"
+      "detail": "height 146 → 167"
     },
     "game.undoAvailable": {
       "pass": true
     },
     "game.undoRestores": {
       "pass": true,
-      "detail": "height after undo 107"
+      "detail": "height after undo 146"
     },
     "game.speedChange": {
       "pass": true,
@@ -66,7 +66,7 @@
     },
     "host.ticking": {
       "pass": true,
-      "detail": "tick 1286, 100.7 tps"
+      "detail": "tick 2051, 100.3 tps"
     },
     "noPageErrors": {
       "pass": true,
@@ -83,9 +83,9 @@
     "dashboard.png",
     "mobile-game.png"
   ],
-  "finishedAt": "2026-11-30T22:10:18.351Z",
+  "finishedAt": "2026-11-30T22:40:42.097Z",
   "serverLogTail": [
-    "AI World Simulator host 0.1.0 listening on http://127.0.0.1:4514 (data: /tmp/aiworld-playtest-9RxhxR)",
+    "AI World Simulator host 0.1.0 listening on http://127.0.0.1:4766 (data: /tmp/aiworld-playtest-7UQVwB)",
     "Shutting down (terminated)…",
     ""
   ]

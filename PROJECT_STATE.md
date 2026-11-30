@@ -16,14 +16,18 @@ _Last updated: Phase 1 complete (v0.1.0)._
 | SQLite persistence: dirty-chunk autosave, multiple worlds, duplicate, rename, delete, export/import, thumbnails | ✅ | tests/store.test.ts |
 | Timeline: auto yearly checkpoints (pruned), manual checkpoints, rewind, branch (alternate timelines) | ✅ | tests |
 | Event history with search/filter; notifications (in-app + browser) with per-category settings | ✅ | playtest |
-| Renderer: overview + detail LOD pixel art, seasons, snow/ice, foam, day/night, weather, sparkles; pan/zoom/pinch | ✅ | playtest screenshots |
+| Realistic GPU terrain renderer (default): relief lighting, eroded ridges, procedural tree crowns with shadows, animated water, foam, ice/snow, seasons, clouds, sun-driven day/night, dynamic resolution | ✅ | playtest + `scripts/art-shots.mjs` screenshots |
+| Optional pixel-art renderer (2 LODs) | ✅ | art shots |
+| In-browser demo build (`npm run build:demo`, no host) published for phones | ✅ | demo playtest |
 | Views: game, mini widget (+ always-on-top PiP pin), dashboard (perf charts, biomes, resources, history) | ✅ | playtest |
 | Mobile layout (phone), no horizontal overflow | ✅ | playtest (Pixel 7) |
 | Multi-client sync (all views share one world) | ✅ | host test, playtest 4 clients |
 
-Latest: 26/26 unit+integration tests, 20/20 playtest checks. Benchmarks in `reports/benchmark.md`.
+Latest: 26/26 unit+integration tests, 20/20 playtest checks (fps not judged on software GPUs). Benchmarks in `reports/benchmark.md`.
 
 ## Not yet / known gaps
+- Realistic renderer has only been measured on a software GPU here (2–9 fps); real GPUs are expected to be far faster, and dynamic resolution protects slow phones. Confirm on the RTX 3060 and a real phone.
+- Lakes from generation are flood-fill shaped (angular); worldgen should round them.
 - Population and civilizations are 0 (Phase 3). AI panels are placeholders (Phase 4).
 - Weather is cosmetic (client-side); simulated weather/disasters come in Phase 2.
 - Not yet tested on a real Windows machine in this session (built in a Linux container). Batch files use CRLF and only

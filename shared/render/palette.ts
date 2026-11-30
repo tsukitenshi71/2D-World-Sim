@@ -8,6 +8,11 @@ export function hexToRgb(hex: string): [number, number, number] {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
+/** Overview colour for a biome: the natural surface colour when the pack defines one. */
+export function biomeRgb(b: { color: string; albedo?: string }): [number, number, number] {
+  return hexToRgb(b.albedo ?? b.color);
+}
+
 export interface OverviewOptions {
   /** -1 winter .. 1 summer; enables seasonal snow cover when < 0. */
   seasonSwing?: number;
@@ -66,7 +71,7 @@ export function overviewPixel(
 }
 
 export function renderOverview(grid: WorldGrid, reg: ContentRegistry, opts: OverviewOptions = {}): Uint8ClampedArray {
-  const rgb = reg.biomes.map((b) => hexToRgb(b.color));
+  const rgb = reg.biomes.map(biomeRgb);
   const out = new Uint8ClampedArray(grid.size * 4);
   for (let i = 0; i < grid.size; i++) overviewPixel(grid, reg, rgb, i, out, i * 4, opts);
   return out;

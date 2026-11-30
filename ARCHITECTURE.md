@@ -41,12 +41,19 @@ moisture near water, dry subtropical belts) → rule-based biome classification 
 fertility, vegetation, resource veins. Runs in a worker thread. 512² ≈ 0.5 s, 2048² ≈ 6.5 s (see reports/benchmark.md).
 
 ## Rendering (`client/src/render`)
-- **Overview LOD:** one texture at 1 px/tile (seasonal snow, hillshade) for zoomed-out views; also feeds minimap/widget.
-- **Detail LOD:** when a tile is ≥ 2.5 screen px, visible chunks are painted as 8×8-pixel procedural pixel art
-  (`tileArt.ts`: per-style sprites, seasonal foliage, snow, ice, foam, lava, sparkle) into 256×256 textures, ≤ 6 chunks per
-  frame, nearest-centre first, LRU-capped (220 desktop / 90 touch). Chunk updates from the host re-paint only affected chunks.
-- Cosmetic layers: day/night multiply tint (interpolated between 4 Hz sim updates), water sparkles, climate-based rain/snow, brush cursor.
-- Visual assets are replaceable: colours/styles come from content packs; sprite-sheet tiles plug into the same painter later.
+Two interchangeable art styles (Settings → Art style), both fed by the same tile mirror:
+- **Realistic (default, `realistic.ts`)** — a GPU fragment shader on one mesh. The world is uploaded as four
+  linearly filtered data textures (height/water/fresh/temperature, albedo/vegetation, canopy/rock/sand/wet,
+  conifer/tropical/lava/open-woodland). Per pixel the shader domain-warps sampling for organic biome borders,
+  lights the relief (macro gradient + eroded ridge detail, rock on steep slopes), draws individual tree crowns
+  procedurally (Voronoi cells with dome shading, leaf texture, sun-offset shadows, seasonal colour, bare winter
+  twigs, snow), renders water with depth absorption, animated wave normals, sun glints and breaking shore foam,
+  ice/snow from temperature + season, glowing lava, drifting clouds with ground shadows, a moving sun for
+  day/night, and fades fine detail by pixel footprint so zooming never aliases. Biome materials come from each
+  biome's `style`/`tags` and the optional `albedo` colour in content packs. Dynamic resolution keeps frame rate up
+  on slow GPUs; phones render at ≤1.25× and skip the most expensive detail.
+- **Pixel art (`tileArt.ts`)** — CPU-painted chunk textures at two LODs (2 and 8 px/tile) with procedural sprites.
+- Cosmetic screen layers in both: weather particles, brush cursor. Minimap/thumbnails use biome `albedo` colours.
 
 ## Network protocol (`shared/protocol.ts`)
 JSON text frames for state (`hello`, `world`, `sim`, `event(s)`, `presence`, `tileInfo`, `undoState`, `notice`) and

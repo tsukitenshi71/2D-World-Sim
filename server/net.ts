@@ -141,8 +141,12 @@ export class NetHub {
         needGod();
         if (msg.type === 'undo' ? host.undo() : host.redo()) this.broadcast({ type: 'undoState', ...host.undoState() });
         break;
+      case 'spawn':
+        needGod();
+        host.spawnAnimals(msg.species, msg.x, msg.y, msg.count, c.info.name);
+        break;
       case 'inspect': {
-        const info = host.inspect(msg.x, msg.y);
+        const info = host.inspect(msg.x, msg.y, msg.fx, msg.fy);
         if (info) this.send(c, { type: 'tileInfo', info });
         break;
       }

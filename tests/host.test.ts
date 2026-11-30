@@ -111,10 +111,12 @@ test('simulation steps are deterministic from the same state', () => {
   const t = host.meta.tick;
   host.setPaused(true);
   const saved = Object.fromEntries(Object.entries(host.grid.layers).map(([k, v]) => [k, v.slice()]));
+  const fauna = host.animals.serialize();
   for (let k = 0; k < 300; k++) host.step();
   const sumA = host.grid.checksum();
   for (const [k, v] of Object.entries(saved)) host.grid.layers[k as keyof typeof host.grid.layers].set(v);
   host.meta.tick = t;
+  host.animals.load(fauna);
   for (let k = 0; k < 300; k++) host.step();
   assert.equal(host.grid.checksum(), sumA);
   host.setPaused(false);
@@ -136,4 +138,22 @@ test('REST: status, checkpoints, branching and export', async () => {
   assert.equal(bad.status, 400);
   const missing = await fetch(`${base}/api/nope`);
   assert.equal(missing.status, 404);
+});
+
+test('wildlife is populated, streamed to clients, spawnable and persisted', async () => {
+  assert.ok(host.animals.count > 0, 'world has animals');
+  const c = connect();
+  await c.waitFor(() => c.bin.find((f) => f.kind === BIN_WORLD));
+  const ent = await c.waitFor(() => c.bin.find((f) => f.kind === 3));
+  assert.equal(inflateRawSync(ent.payload).length, ent.header.count * 12);
+  const before = host.animals.count;
+  // find land
+  let lx = -1, ly = -1;
+  for (let i = 0; i < host.grid.size && lx < 0; i++) if (!host.reg.isWater(host.grid.layers.biome[i]!)) { lx = i % host.grid.width; ly = Math.floor(i / host.grid.width); }
+  c.send({ type: 'spawn', species: 'bear', x: lx, y: ly, count: 2 });
+  await c.waitFor(() => (host.animals.count > before ? true : undefined));
+  host.save('manual');
+  const stored = store.loadEntities(host.meta.id)!;
+  assert.ok(stored.length > 100);
+  c.ws.close();
 });

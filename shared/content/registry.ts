@@ -1,6 +1,6 @@
 // The content registry merges validated packs into compact indexed tables the
 // simulation uses at runtime (Uint8 biome/resource indices on tiles).
-import { ContentPackSchema, type BiomeDef, type ContentPack, type ResourceDef } from './schemas.ts';
+import { ContentPackSchema, type BiomeDef, type ContentPack, type ResourceDef, type SpeciesDef } from './schemas.ts';
 import type { z } from 'zod';
 
 export interface GeneratorIds {
@@ -18,12 +18,15 @@ export interface RegistryDTO {
   packs: { id: string; name: string; version: string }[];
   biomes: BiomeDef[];
   resources: ResourceDef[];
+  species?: SpeciesDef[];
   generator: NonNullable<ContentPack['generator']>;
 }
 
 export class ContentRegistry {
   readonly biomes: BiomeDef[] = [];
   readonly resources: ResourceDef[] = [];
+  readonly species: SpeciesDef[] = [];
+  private speciesIndex = new Map<string, number>();
   readonly packs: { id: string; name: string; version: string }[] = [];
   private biomeIndex = new Map<string, number>();
   private resourceIndex = new Map<string, number>();
@@ -43,6 +46,7 @@ export class ContentRegistry {
     reg.packs.push(...dto.packs);
     for (const b of dto.biomes) reg.addBiome(b);
     for (const r of dto.resources) reg.addResource(r);
+    for (const sp of dto.species ?? []) reg.addSpecies(sp);
     reg.generatorSpec = dto.generator;
     reg.finalize();
     return reg;
@@ -54,6 +58,7 @@ export class ContentRegistry {
     this.packs.push({ id: pack.id, name: pack.name, version: pack.version });
     for (const b of pack.biomes) this.addBiome(b);
     for (const r of pack.resources) this.addResource(r);
+    for (const sp of pack.species) this.addSpecies(sp);
     if (pack.generator) this.generatorSpec = pack.generator;
   }
 
@@ -77,6 +82,21 @@ export class ContentRegistry {
     if (this.resources.length >= 254) throw new Error('Too many resources (max 254)');
     this.resourceIndex.set(r.id, this.resources.length);
     this.resources.push(r);
+  }
+
+  private addSpecies(sp: SpeciesDef): void {
+    const existing = this.speciesIndex.get(sp.id);
+    if (existing !== undefined) {
+      this.species[existing] = sp;
+      return;
+    }
+    if (this.species.length >= 250) throw new Error('Too many species (max 250)');
+    this.speciesIndex.set(sp.id, this.species.length);
+    this.species.push(sp);
+  }
+
+  speciesIdx(id: string): number | undefined {
+    return this.speciesIndex.get(id);
   }
 
   finalize(): void {
@@ -132,6 +152,7 @@ export class ContentRegistry {
       packs: [...this.packs],
       biomes: [...this.biomes],
       resources: [...this.resources],
+      species: [...this.species],
       generator: this.generatorSpec!,
     };
   }

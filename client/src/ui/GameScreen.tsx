@@ -20,13 +20,14 @@ const TOOLS: { id: ToolId; icon: string; label: string; key: string }[] = [
   { id: 'paint', icon: '🖌️', label: 'Paint biome', key: '6' },
   { id: 'vegetation', icon: '🌳', label: 'Grow plants', key: '7' },
   { id: 'clear_vegetation', icon: '🪓', label: 'Clear plants', key: '8' },
+  { id: 'spawn', icon: '🦌', label: 'Spawn animals', key: '9' },
 ];
 
 export function GameScreen({ client }: { client: WorldClient }) {
   const s = useClientState(client);
   const host = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<WorldView | null>(null);
-  const [tool, setToolState] = useState<ToolState>({ tool: 'inspect', radius: 3, strength: 0.5, biome: 'forest' });
+  const [tool, setToolState] = useState<ToolState>({ tool: 'inspect', radius: 3, strength: 0.5, biome: 'forest', species: 'deer', count: 3 });
   const [hover, setHover] = useState<{ x: number; y: number } | null>(null);
   const [panel, setPanel] = useState<'none' | 'worlds' | 'settings' | 'timeline'>('none');
   const [showEvents, setShowEvents] = useState(() => !matchMedia('(max-width: 720px)').matches);
@@ -38,8 +39,8 @@ export function GameScreen({ client }: { client: WorldClient }) {
     let alive = true;
     void v.init().then(() => alive && setView(v));
     v.onHover = setHover;
-    v.onInspect = (t) => {
-      client.send({ type: 'inspect', x: t.x, y: t.y });
+    v.onInspect = (t, f) => {
+      client.send({ type: 'inspect', x: t.x, y: t.y, fx: f.x, fy: f.y });
       setShowInspector(true);
     };
     const fpsTimer = setInterval(() => setFps(v.stats.fps), 1000);
@@ -62,6 +63,9 @@ export function GameScreen({ client }: { client: WorldClient }) {
   useEffect(() => {
     if (view) view.tool = tool;
   }, [view, tool]);
+  useEffect(() => {
+    if (view) view.creatures.selectedId = s.tileInfo?.animal?.id ?? null;
+  }, [view, s.tileInfo]);
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -130,7 +134,18 @@ export function GameScreen({ client }: { client: WorldClient }) {
               </button>
             ))}
           </div>
-          {tool.tool !== 'inspect' && (
+          {tool.tool === 'spawn' && (
+            <div className="palette species">
+              {(s.content?.species ?? []).map((sp) => (
+                <button key={sp.id} className={`chip-sp ${tool.species === sp.id ? 'on' : ''}`} title={sp.description} onClick={() => setTool({ species: sp.id })}>
+                  {sp.name}
+                </button>
+              ))}
+              <label className="small">Group size {tool.count}<input type="range" min={1} max={12} value={tool.count} onChange={(e) => setTool({ count: Number(e.target.value) })} /></label>
+              <div className="small">Tap the map to release them.</div>
+            </div>
+          )}
+          {tool.tool !== 'inspect' && tool.tool !== 'spawn' && (
             <div className="brush">
               <label>Brush {tool.radius}<input type="range" min={0} max={20} value={tool.radius} onChange={(e) => setTool({ radius: Number(e.target.value) })} /></label>
               <label>Strength {Math.round(tool.strength * 100)}%<input type="range" min={0.05} max={1} step={0.05} value={tool.strength} onChange={(e) => setTool({ strength: Number(e.target.value) })} /></label>
@@ -155,8 +170,27 @@ export function GameScreen({ client }: { client: WorldClient }) {
         <aside className="inspector">
           <header>
             <b>{s.content?.biomes.find((b) => b.id === ti.biome)?.name ?? ti.biome}</b>
-            <button className="btn icon ghost" onClick={() => setShowInspector(false)}>✕</button>
+            <button className="btn icon ghost" onClick={() => {
+              setShowInspector(false);
+              if (view) view.followId = null;
+            }}>✕</button>
           </header>
+          {ti.animal && (
+            <div className="animal-card">
+              <div className="ac-title">{ti.animal.name} <span className="pill dim">{ti.animal.adult ? 'adult' : 'young'}</span></div>
+              <dl>
+                <dt>Doing</dt><dd>{ti.animal.state}</dd>
+                <dt>Age</dt><dd>{ti.animal.ageDays} days</dd>
+                <dt>Hunger</dt><dd><span className="meter"><i style={{ width: `${ti.animal.hunger}%` }} /></span> {ti.animal.hunger}%</dd>
+              </dl>
+              <button className="btn small" onClick={() => {
+                if (view) {
+                  view.followId = ti.animal!.id;
+                  view.centerOnTile(Math.floor(ti.animal!.x), Math.floor(ti.animal!.y), Math.max(view.cam.zoom * 8, 28));
+                }
+              }}>Follow</button>
+            </div>
+          )}
           <dl>
             <dt>Location</dt><dd>{ti.x}, {ti.y}</dd>
             <dt>Elevation</dt><dd>{ti.elevationMeters} m</dd>

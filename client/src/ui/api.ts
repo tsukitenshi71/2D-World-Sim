@@ -63,4 +63,5 @@ export const api = {
     call<{ events: WorldEvent[] }>('GET', `/events?${new URLSearchParams(Object.entries(q).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [k, String(v)]))}`),
   biomeStats: () => call<{ total: number; biomes: { id: string; name: string; color: string; kind: string; tiles: number }[]; resources: { id: string; name: string; color: string; tiles: number }[] }>('GET', '/stats/biomes'),
   shutdown: () => call('POST', '/admin/shutdown'),
+  fauna: () => call<{ total: number; species: { id: string; name: string; diet: string; count: number }[] }>('GET', '/stats/fauna'),
 };

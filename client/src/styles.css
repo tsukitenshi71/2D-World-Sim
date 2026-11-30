@@ -237,3 +237,13 @@ input[type='checkbox'] { accent-color: var(--accent); }
   .dash-grid { grid-template-columns: 1fr; }
   .bars li { grid-template-columns: 90px 1fr 44px; }
 }
+
+.palette.species { grid-template-columns: 1fr 1fr; }
+.chip-sp { background: rgba(255,255,255,.06); border: 1px solid var(--line); color: var(--text); border-radius: 7px; padding: 5px 4px; font: inherit; font-size: 12px; cursor: pointer; }
+.chip-sp.on { border-color: var(--accent); background: rgba(90,169,230,.2); }
+.palette.species label, .palette.species .small { grid-column: 1 / -1; color: var(--muted); }
+.animal-card { border: 1px solid var(--line); background: rgba(255,255,255,.04); border-radius: 8px; padding: 6px 8px; margin-bottom: 8px; }
+.ac-title { font-weight: 700; margin-bottom: 4px; }
+.meter { display: inline-block; width: 60px; height: 6px; background: rgba(255,255,255,.12); border-radius: 3px; overflow: hidden; vertical-align: middle; }
+.meter i { display: block; height: 100%; background: var(--warn); }
+@media (max-width: 720px) { .tools { grid-template-columns: repeat(9, 1fr); } .palette.species { grid-template-columns: repeat(4, 1fr); } }

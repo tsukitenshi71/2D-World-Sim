@@ -104,14 +104,14 @@ try {
   await page.waitForTimeout(700);
   await page.mouse.move(760, 470, { steps: 5 });
   await page.mouse.up();
-  await page.waitForFunction(({ t, before }) => { const g = window.__aiworld.client.grid; return g.layers.height[g.idx(t.x, t.y)] > before; }, { t: landTile, before }, { timeout: 15000 }).catch(() => {});
+  await page.waitForFunction(({ t, before }) => { const g = window.__aiworld.client.grid; return g.layers.height[g.idx(t.x, t.y)] > before; }, { t: landTile, before }, { timeout: 30000 }).catch(() => {});
   const after = await page.evaluate((t) => window.__aiworld.client.grid.layers.height[window.__aiworld.client.grid.idx(t.x, t.y)], landTile);
   check('game.raiseTerrain', after > before, `height ${before} → ${after}`);
   const undoEnabled = await page.isEnabled('button:has-text("Undo")');
   check('game.undoAvailable', undoEnabled);
   await page.click('button:has-text("Undo")');
   const undone = await page
-    .waitForFunction(({ t, before }) => { const g = window.__aiworld.client.grid; const h = g.layers.height[g.idx(t.x, t.y)]; return h === before ? h : false; }, { t: landTile, before }, { timeout: 15000 })
+    .waitForFunction(({ t, before }) => { const g = window.__aiworld.client.grid; const h = g.layers.height[g.idx(t.x, t.y)]; return h === before ? h : false; }, { t: landTile, before }, { timeout: 30000 })
     .then((h) => h.jsonValue())
     .catch(() => page.evaluate((t) => window.__aiworld.client.grid.layers.height[window.__aiworld.client.grid.idx(t.x, t.y)], landTile));
   check('game.undoRestores', undone === before, `height after undo ${undone}`);

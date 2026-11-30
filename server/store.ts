@@ -6,7 +6,7 @@ import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import { LAYERS, WorldGrid } from '../shared/world.ts';
 import type { EventSeverity, WorldEvent, WorldMeta } from '../shared/protocol.ts';
 
-export const STORE_SCHEMA_VERSION = 1;
+export const STORE_SCHEMA_VERSION = 2;
 export const SAVE_FORMAT = 'ai-world-save';
 export const SAVE_FORMAT_VERSION = 1;
 
@@ -59,6 +59,8 @@ export interface SaveFile {
   sim: SimState;
   layers: string[];
   chunks: { cx: number; cy: number; data: string }[];
+  /** deflated AnimalSystem snapshot, base64 (optional for older saves) */
+  entities?: string;
   events: Omit<WorldEvent, 'id' | 'worldId'>[];
 }
 
@@ -105,8 +107,29 @@ export class WorldStore {
         CREATE INDEX IF NOT EXISTS events_world ON events(world_id, id);
         CREATE INDEX IF NOT EXISTS snapshots_world ON snapshots(world_id, id);
       `);
+      this.setSetting('schema_version', '1');
+    }
+    if (Number(this.getSetting('schema_version') ?? 0) < 2) {
+      this.db.exec(`
+        CREATE TABLE IF NOT EXISTS world_entities (
+          world_id TEXT PRIMARY KEY REFERENCES worlds(id) ON DELETE CASCADE, data BLOB NOT NULL);
+        CREATE TABLE IF NOT EXISTS snapshot_entities (
+          snapshot_id INTEGER PRIMARY KEY REFERENCES snapshots(id) ON DELETE CASCADE, data BLOB NOT NULL);
+      `);
       this.setSetting('schema_version', String(STORE_SCHEMA_VERSION));
     }
+  }
+
+  // --------------------------------------------------------------- entities
+  saveEntities(worldId: string, data: Uint8Array): void {
+    this.db
+      .prepare('INSERT INTO world_entities(world_id, data) VALUES(?, ?) ON CONFLICT(world_id) DO UPDATE SET data = excluded.data')
+      .run(worldId, deflateRawSync(data));
+  }
+
+  loadEntities(worldId: string): Uint8Array | null {
+    const row = this.db.prepare('SELECT data FROM world_entities WHERE world_id = ?').get(worldId) as { data: Uint8Array } | undefined;
+    return row ? new Uint8Array(inflateRawSync(row.data)) : null;
   }
 
   close(): void {
@@ -233,6 +256,7 @@ export class WorldStore {
         .prepare('INSERT INTO worlds(id, name, meta, palette, sim, tick, thumbnail, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?)')
         .run(newId, name, JSON.stringify(meta), row.palette, JSON.stringify(sim), row.tick, row.thumbnail, meta.createdAt, meta.updatedAt);
       this.db.prepare('INSERT INTO chunks(world_id, cx, cy, data) SELECT ?, cx, cy, data FROM chunks WHERE world_id = ?').run(newId, srcId);
+      this.db.prepare('INSERT INTO world_entities(world_id, data) SELECT ?, data FROM world_entities WHERE world_id = ?').run(newId, srcId);
       this.db
         .prepare('INSERT INTO events(world_id, tick, type, severity, message, data, created_at) SELECT ?, tick, type, severity, message, data, created_at FROM events WHERE world_id = ? ORDER BY id')
         .run(newId, srcId);
@@ -252,6 +276,7 @@ export class WorldStore {
         .run(worldId, label, row.tick, auto ? 1 : 0, row.meta, row.palette, createdAt);
       const id = Number(res.lastInsertRowid);
       this.db.prepare('INSERT INTO snapshot_chunks(snapshot_id, cx, cy, data) SELECT ?, cx, cy, data FROM chunks WHERE world_id = ?').run(id, worldId);
+      this.db.prepare('INSERT INTO snapshot_entities(snapshot_id, data) SELECT ?, data FROM world_entities WHERE world_id = ?').run(id, worldId);
       return { id, worldId, label, tick: row.tick, auto, createdAt };
     });
   }
@@ -290,6 +315,8 @@ export class WorldStore {
       const meta = { ...JSON.parse(snap.meta), name: JSON.parse(cur.meta).name, tick: snap.tick };
       this.db.prepare('DELETE FROM chunks WHERE world_id = ?').run(snap.world_id);
       this.db.prepare('INSERT INTO chunks(world_id, cx, cy, data) SELECT ?, cx, cy, data FROM snapshot_chunks WHERE snapshot_id = ?').run(snap.world_id, snapshotId);
+      this.db.prepare('DELETE FROM world_entities WHERE world_id = ?').run(snap.world_id);
+      this.db.prepare('INSERT INTO world_entities(world_id, data) SELECT ?, data FROM snapshot_entities WHERE snapshot_id = ?').run(snap.world_id, snapshotId);
       this.db.prepare('UPDATE worlds SET meta = ?, palette = ?, tick = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(meta), snap.palette, snap.tick, now(), snap.world_id);
       // History after the restore point no longer happened on this timeline.
       this.db.prepare('DELETE FROM events WHERE world_id = ? AND tick > ?').run(snap.world_id, snap.tick);
@@ -307,6 +334,7 @@ export class WorldStore {
         .prepare('INSERT INTO worlds(id, name, meta, palette, sim, tick, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?)')
         .run(newId, name, JSON.stringify(meta), snap.palette, JSON.stringify({ speed: 1, paused: true }), snap.tick, meta.createdAt, meta.updatedAt);
       this.db.prepare('INSERT INTO chunks(world_id, cx, cy, data) SELECT ?, cx, cy, data FROM snapshot_chunks WHERE snapshot_id = ?').run(newId, snapshotId);
+      this.db.prepare('INSERT INTO world_entities(world_id, data) SELECT ?, data FROM snapshot_entities WHERE snapshot_id = ?').run(newId, snapshotId);
       this.db
         .prepare('INSERT INTO events(world_id, tick, type, severity, message, data, created_at) SELECT ?, tick, type, severity, message, data, created_at FROM events WHERE world_id = ? AND tick <= ? ORDER BY id')
         .run(newId, snap.world_id, snap.tick);
@@ -367,6 +395,10 @@ export class WorldStore {
       sim: JSON.parse(row.sim),
       layers: [...LAYERS],
       chunks: chunks.map((c) => ({ cx: c.cx, cy: c.cy, data: Buffer.from(c.data).toString('base64') })),
+      entities: (() => {
+        const e = this.loadEntities(id);
+        return e ? Buffer.from(deflateRawSync(e)).toString('base64') : undefined;
+      })(),
       events,
     };
   }
@@ -381,6 +413,7 @@ export class WorldStore {
     for (const c of save.chunks) grid.unpackChunk(c.cx, c.cy, inflateRawSync(Buffer.from(c.data, 'base64')));
     const meta: WorldMeta = { ...save.meta, id: newId, createdAt: now(), updatedAt: now(), origin: 'imported-save', parentWorldId: null, parentSnapshotId: null };
     this.createWorld(meta, grid, save.palette, { ...save.sim, paused: true });
+    if (save.entities) this.saveEntities(newId, new Uint8Array(inflateRawSync(Buffer.from(save.entities, 'base64'))));
     this.tx(() => {
       for (const e of save.events ?? []) {
         this.db

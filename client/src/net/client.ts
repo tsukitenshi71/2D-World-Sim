@@ -2,10 +2,44 @@
 // mirror of the world tiles, and a tiny observable state store for React.
 import { ContentRegistry, type RegistryDTO } from '../../../shared/content/registry.ts';
 import {
-  BIN_CHUNKS, BIN_WORLD, decodeBinary, type ClientInfo, type ClientMessage, type ServerMessage, type SimStatus,
+  BIN_CHUNKS, BIN_ENTITIES, BIN_WORLD, decodeBinary, type ClientInfo, type ClientMessage, type ServerMessage, type SimStatus,
   type TileInfo, type WorldEvent, type WorldMeta,
 } from '../../../shared/protocol.ts';
 import { CLIENT_LAYERS, CHUNK, WorldGrid, type LayerName } from '../../../shared/world.ts';
+
+/** Latest wildlife snapshot from the host (positions in tiles). */
+export interface FaunaSnapshot {
+  count: number;
+  ids: Uint32Array;
+  x: Float32Array;
+  y: Float32Array;
+  species: Uint8Array;
+  state: Uint8Array;
+  facing: Int8Array;
+  age: Uint8Array;
+}
+
+export function decodeFauna(raw: Uint8Array): FaunaSnapshot {
+  const n = Math.floor(raw.length / 12);
+  const dv = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
+  const s: FaunaSnapshot = {
+    count: n, ids: new Uint32Array(n), x: new Float32Array(n), y: new Float32Array(n),
+    species: new Uint8Array(n), state: new Uint8Array(n), facing: new Int8Array(n), age: new Uint8Array(n),
+  };
+  for (let k = 0; k < n; k++) {
+    const o = k * 12;
+    s.ids[k] = dv.getUint32(o, true);
+    s.x[k] = dv.getUint16(o + 4, true) / 32;
+    s.y[k] = dv.getUint16(o + 6, true) / 32;
+    s.species[k] = dv.getUint8(o + 8);
+    s.state[k] = dv.getUint8(o + 9);
+    s.facing[k] = dv.getInt8(o + 10);
+    s.age[k] = dv.getUint8(o + 11);
+  }
+  return s;
+}
+
+export type FaunaListener = (snap: FaunaSnapshot) => void;
 
 export type ConnStatus = 'connecting' | 'online' | 'offline';
 
@@ -52,9 +86,12 @@ export class WorldClient {
   private listeners = new Set<Listener>();
   protected chunkListeners = new Set<ChunkListener>();
   protected eventListeners = new Set<EventListener>();
+  protected faunaListeners = new Set<FaunaListener>();
+  fauna: FaunaSnapshot | null = null;
   private retry = 0;
   private pingTimer?: number;
   private binQueue: Promise<void> = Promise.resolve();
+  private pendingFauna: ArrayBuffer | null = null;
   private closed = false;
   readonly view: 'game' | 'widget' | 'dashboard';
   readonly offline: boolean;
@@ -76,6 +113,16 @@ export class WorldClient {
   onChunks(fn: ChunkListener): () => void {
     this.chunkListeners.add(fn);
     return () => this.chunkListeners.delete(fn);
+  }
+
+  onFauna(fn: FaunaListener): () => void {
+    this.faunaListeners.add(fn);
+    return () => this.faunaListeners.delete(fn);
+  }
+
+  protected emitFauna(snap: FaunaSnapshot): void {
+    this.fauna = snap;
+    for (const l of this.faunaListeners) l(snap);
   }
 
   onEvent(fn: EventListener): () => void {
@@ -108,6 +155,21 @@ export class WorldClient {
       if (typeof ev.data === 'string') this.onMessage(JSON.parse(ev.data) as ServerMessage);
       else {
         const buf = ev.data as ArrayBuffer;
+        if (new Uint8Array(buf, 0, 1)[0] === BIN_ENTITIES) {
+          // Wildlife snapshots supersede each other: keep only the newest so slow devices never build a backlog.
+          const queued = this.pendingFauna !== null;
+          this.pendingFauna = buf;
+          if (!queued) {
+            this.binQueue = this.binQueue
+              .then(() => {
+                const b = this.pendingFauna;
+                this.pendingFauna = null;
+                return b ? this.onBinary(b) : undefined;
+              })
+              .catch((e) => console.error(e));
+          }
+          return;
+        }
         this.binQueue = this.binQueue.then(() => this.onBinary(buf)).catch((e) => console.error(e));
       }
     };
@@ -180,6 +242,9 @@ export class WorldClient {
       (header.layers as LayerName[]).forEach((l, k) => (layers[l] = raw.slice(k * n, (k + 1) * n)));
       this.grid = new WorldGrid(header.width, header.height, layers);
       this.set({ worldVersion: this.state.worldVersion + 1, loading: null });
+    } else if (kind === BIN_ENTITIES) {
+      if (header.worldId !== this.state.meta?.id) return;
+      this.emitFauna(decodeFauna(raw));
     } else if (kind === BIN_CHUNKS) {
       const grid = this.grid;
       if (!grid || header.worldId !== this.state.meta?.id) return;

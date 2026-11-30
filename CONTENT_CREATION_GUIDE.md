@@ -54,6 +54,27 @@ Example — a cold, wet bog that wins over taiga in very wet cold lowlands:
 | `minHeight` | minimum land height 0–1 |
 | `underground` | false for surface deposits (e.g. salt flats) |
 
+### Species (animals)
+| Field | Meaning |
+|---|---|
+| `art` | illustration template: `deer rabbit fox wolf bear boar sheep bison` (PNG sprite sheets come with the Content Studio) |
+| `size` | body length in tiles |
+| `diet`, `prey` | `herbivore` / `carnivore` / `omnivore`; species ids it hunts |
+| `habitats` | biome tags it lives on (spawning, wandering, grazing preference) |
+| `speed` | tiles per tick (running ≈ 1.55–1.95×) |
+| `lifespanDays`, `maturityDays`, `litter`, `breedCooldownDays`, `starveDays` | life cycle |
+| `herd` | 0 solitary … 1 herding |
+| `temperature` | comfortable effective temperature range |
+| `density`, `maxPopulation`, `senseRange` | initial animals per 1000 suitable tiles, cap, perception distance |
+
+Example — a fast jungle cat that hunts deer and boar:
+```json
+{ "id": "jaguar", "name": "Jaguar", "plural": "jaguars", "art": "fox", "size": 1.1, "diet": "carnivore",
+  "prey": ["deer", "boar"], "habitats": ["forest", "wet"], "speed": 0.08, "lifespanDays": 400, "maturityDays": 40,
+  "litter": [1, 3], "breedCooldownDays": 90, "starveDays": 18, "herd": 0, "temperature": [0.55, 1],
+  "density": 0.1, "maxPopulation": 150, "senseRange": 14 }
+```
+
 ## Saved worlds and changing packs
 Worlds store the list of biome/resource ids they were built with. If you remove a biome, its tiles fall back to the
 generator's `fallbackLand` (or ocean when submerged); removed resources disappear. Adding content never breaks saves.

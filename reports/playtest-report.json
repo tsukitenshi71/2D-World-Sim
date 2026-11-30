@@ -1,5 +1,5 @@
 {
-  "startedAt": "2026-11-30T22:40:03.363Z",
+  "startedAt": "2026-11-30T23:28:53.133Z",
   "checks": {
     "game.worldLoaded": {
       "pass": true,
@@ -35,14 +35,14 @@
     },
     "game.raiseTerrain": {
       "pass": true,
-      "detail": "height 146 → 167"
+      "detail": "height 115 → 118"
     },
     "game.undoAvailable": {
       "pass": true
     },
     "game.undoRestores": {
       "pass": true,
-      "detail": "height after undo 146"
+      "detail": "height after undo 115"
     },
     "game.speedChange": {
       "pass": true,
@@ -66,7 +66,7 @@
     },
     "host.ticking": {
       "pass": true,
-      "detail": "tick 2051, 100.3 tps"
+      "detail": "tick 2248, 99.2 tps"
     },
     "noPageErrors": {
       "pass": true,
@@ -83,9 +83,9 @@
     "dashboard.png",
     "mobile-game.png"
   ],
-  "finishedAt": "2026-11-30T22:40:42.097Z",
+  "finishedAt": "2026-11-30T23:30:03.122Z",
   "serverLogTail": [
-    "AI World Simulator host 0.1.0 listening on http://127.0.0.1:4766 (data: /tmp/aiworld-playtest-7UQVwB)",
+    "AI World Simulator host 0.1.0 listening on http://127.0.0.1:4479 (data: /tmp/aiworld-playtest-MbdBe5)",
     "Shutting down (terminated)…",
     ""
   ]

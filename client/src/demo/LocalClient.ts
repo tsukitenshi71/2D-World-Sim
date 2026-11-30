@@ -10,7 +10,9 @@ import { DEFAULT_SYSTEMS, seedHashOf, type SimContext } from '../../../shared/si
 import { defaultGenParams, type WorldGenParams } from '../../../shared/world.ts';
 import { generateWorld } from '../../../shared/worldgen.ts';
 import corePack from '../../../content/packs/core/pack.json';
-import { WorldClient } from '../net/client.ts';
+import { WorldClient, decodeFauna } from '../net/client.ts';
+import { AnimalSystem } from '../../../shared/sim/animals.ts';
+import { dateFromTick, daylight } from '../../../shared/sim/clock.ts';
 
 export class LocalClient extends WorldClient {
   private sim = { speed: 1, paused: false };
@@ -24,6 +26,8 @@ export class LocalClient extends WorldClient {
   private eventId = 0;
   private stats = { tps: 0, tickMs: 0, ticks: 0, ms: 0, since: performance.now() };
   private seedHash = 0;
+  animals: AnimalSystem | null = null;
+  private lastFauna = 0;
 
   constructor() {
     super('game', { offline: true });
@@ -45,10 +49,13 @@ export class LocalClient extends WorldClient {
       };
       this.grid = grid;
       this.seedHash = seedHashOf(p.seed);
+      this.animals = new AnimalSystem(this.registry!);
+      const spawned = this.animals.populate(grid, this.seedHash);
       this.undoStack = [];
       this.redoStack = [];
       this.dirty.clear();
       this.set({ meta, content: this.registry!.toDTO(), events: [], worldVersion: this.state.worldVersion + 1, loading: null, canUndo: false, canRedo: false, tileInfo: null });
+      if (spawned) this.emit('fauna.populated', 'info', `${spawned} wild animals of ${this.registry!.species.length} species roam the land.`);
       this.emit('world.created', 'important', `The world "${name}" was shaped from seed "${p.seed}" with ${report.rivers} river${report.rivers === 1 ? "" : "s"} and ${report.volcanoes} volcano${report.volcanoes === 1 ? "" : "es"}.`);
     }, 30);
   }
@@ -62,7 +69,7 @@ export class LocalClient extends WorldClient {
   }
 
   private status(): SimStatus {
-    return { tick: this.state.meta?.tick ?? 0, speed: this.sim.speed, paused: this.sim.paused, tps: Math.round(this.stats.tps), tickMs: this.stats.tickMs, lagging: false, population: 0, civilizations: 0 };
+    return { tick: this.state.meta?.tick ?? 0, speed: this.sim.speed, paused: this.sim.paused, tps: Math.round(this.stats.tps), tickMs: this.stats.tickMs, lagging: false, population: 0, civilizations: 0, fauna: this.animals?.count ?? 0 };
   }
 
   private loop(): void {
@@ -83,6 +90,7 @@ export class LocalClient extends WorldClient {
         meta.tick++;
         ctx.tick = meta.tick;
         for (const s of DEFAULT_SYSTEMS) if (meta.tick % s.interval === 0) s.run(ctx);
+        this.animals?.step(this.grid, meta.tick, this.seedHash, daylight(dateFromTick(meta.tick, meta.calendar).timeOfDay), { emit: ctx.emit, touch: ctx.touch });
         this.debt--;
         this.stats.ticks++;
       }
@@ -94,6 +102,10 @@ export class LocalClient extends WorldClient {
       this.stats.ticks = 0;
       this.stats.ms = 0;
       this.stats.since = now;
+    }
+    if (this.animals && now - this.lastFauna > 150) {
+      this.lastFauna = now;
+      this.emitFauna(decodeFauna(this.animals.netSnapshot()));
     }
     if (now - this.lastFlush > 120) {
       this.lastFlush = now;
@@ -152,7 +164,20 @@ export class LocalClient extends WorldClient {
       case 'inspect': {
         if (!grid || !this.state.meta) return;
         const info = inspectTile(grid, reg, this.state.meta, msg.x, msg.y);
+        if (info && this.animals) {
+          const a = this.animals.nearestTo(msg.fx ?? msg.x + 0.5, msg.fy ?? msg.y + 0.5, 1.2);
+          info.animal = a >= 0 ? this.animals.info(a) : null;
+        }
         if (info) this.set({ tileInfo: info });
+        return;
+      }
+      case 'spawn': {
+        if (!grid || !this.animals) return;
+        const sIdx = reg.speciesIdx(msg.species);
+        if (sIdx === undefined) return;
+        const n = this.animals.spawnNear(grid, sIdx, msg.x, msg.y, msg.count, (this.state.meta?.tick ?? 0) * 7 + msg.x);
+        const def = reg.species[sIdx]!;
+        if (n.length) this.emit('god.spawn', 'info', `You released ${n.length} ${n.length > 1 ? (def.plural ?? def.name + 's').toLowerCase() : def.name.toLowerCase()}.`);
         return;
       }
       default:

@@ -55,6 +55,41 @@ export const ResourceSchema = z.object({
 });
 export type ResourceDef = z.infer<typeof ResourceSchema>;
 
+export const SpeciesSchema = z.object({
+  id,
+  name: z.string().min(1).max(48),
+  /** Plural form for messages (defaults to name + "s"). */
+  plural: z.string().max(48).optional(),
+  description: z.string().max(400).default(''),
+  /** Illustration template (client creature art) — custom sprite sheets arrive with the Content Studio. */
+  art: z.string().max(48),
+  /** Body length in tiles (drawing scale). */
+  size: z.number().min(0.2).max(4),
+  diet: z.enum(['herbivore', 'carnivore', 'omnivore']),
+  /** Species ids this one hunts. */
+  prey: z.array(id).default([]),
+  /** Biome tags it prefers to live in and spawn on. */
+  habitats: z.array(id).min(1),
+  /** Walking speed in tiles per tick; running is 1.7×. */
+  speed: z.number().min(0.005).max(0.5),
+  lifespanDays: z.number().min(5).max(5000),
+  maturityDays: z.number().min(1).max(1000),
+  litter: z.tuple([z.number().int().min(1).max(12), z.number().int().min(1).max(12)]),
+  breedCooldownDays: z.number().min(1).max(1000),
+  /** Days it survives without eating. */
+  starveDays: z.number().min(1).max(200),
+  /** 0 solitary … 1 strongly herding. */
+  herd: unit.default(0),
+  /** Comfortable effective temperature range 0..1. */
+  temperature: range.default([0, 1]),
+  /** Animals spawned per 1000 suitable tiles when a world is populated. */
+  density: z.number().min(0).max(50),
+  maxPopulation: z.number().int().min(1).max(20000).default(1500),
+  /** Distance (tiles) it notices predators/prey. */
+  senseRange: z.number().min(1).max(30).default(8),
+});
+export type SpeciesDef = z.infer<typeof SpeciesSchema>;
+
 export const GeneratorSchema = z.object({
   shallowWater: id,
   deepWater: id,
@@ -73,6 +108,7 @@ export const ContentPackSchema = z.object({
   description: z.string().max(1000).default(''),
   biomes: z.array(BiomeSchema).default([]),
   resources: z.array(ResourceSchema).default([]),
+  species: z.array(SpeciesSchema).default([]),
   generator: GeneratorSchema.optional(),
 });
 export type ContentPack = z.infer<typeof ContentPackSchema>;

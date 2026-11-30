@@ -28,6 +28,17 @@
   (random-tile regrowth toward each biome's natural density — ecosystem recovery after edits). Phase 2+ adds more systems here.
 - Slow work (LLM inference, Phase 4) will run asynchronously and feed back *validated actions*; the loop never waits on it.
 
+## Wildlife (`shared/sim/animals.ts`, `client/src/render/creatures.ts`, `creatureLayer.ts`)
+- Struct-of-arrays animal storage, 8-tile spatial hash, staggered decisions every 8 ticks per animal with
+  committed journeys that danger or prey can interrupt. Priorities: flee hunting predators → hunt (hungry
+  carnivores/omnivores) → graze (consumes tile vegetation) → breed (mate nearby, crowding limit, cooldown) → rest at
+  night / herd / wander toward habitat and comfortable temperature. Starvation, old age and predation remove animals;
+  near-extinct species occasionally receive migrants. Species come from content packs (`species`).
+- Persisted as a binary blob per world/snapshot (`world_entities`, `snapshot_entities`). Streamed to clients as
+  `BIN_ENTITIES` frames (12 bytes per animal, 5 Hz); clients keep only the newest frame and interpolate positions.
+- Art: each species is a layered vector illustration (`CREATURE_ART`) rendered once per species into a mip-mapped
+  sprite sheet (walk cycle, graze, rest) and drawn depth-sorted with a light tint that matches the terrain sun.
+
 ## World model (`shared/world.ts`)
 Tile grid, one `Uint8Array` per layer: `height` (sea level = 100), `biome`, `temperature` (sea-level base; effective
 temperature subtracts an elevation lapse), `rainfall`, `fertility`, `resource` (underground, 0 = none), `vegetation`, `flags`.

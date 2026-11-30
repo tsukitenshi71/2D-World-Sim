@@ -7,11 +7,12 @@ import { promisify } from 'node:util';
 import type { ContentRegistry } from '../shared/content/registry.ts';
 import { applyEdit, applyUndo, UndoRecord, type EditCommand } from '../shared/edits.ts';
 import {
-  BIN_CHUNKS, BIN_WORLD, encodeBinary, type ChunksFrameHeader, type EventSeverity, type ServerMessage,
+  BIN_CHUNKS, BIN_ENTITIES, BIN_WORLD, encodeBinary, type ChunksFrameHeader, type EventSeverity, type ServerMessage,
   type SimStatus, type TileInfo, type WorldEvent, type WorldFrameHeader, type WorldMeta,
 } from '../shared/protocol.ts';
-import { BASE_TICKS_PER_SECOND, SPEEDS, dateFromTick, formatDate } from '../shared/sim/clock.ts';
+import { BASE_TICKS_PER_SECOND, SPEEDS, dateFromTick, daylight, formatDate } from '../shared/sim/clock.ts';
 import { DEFAULT_SYSTEMS, seedHashOf, type SimContext, type SimSystem } from '../shared/sim/systems.ts';
+import { AnimalSystem } from '../shared/sim/animals.ts';
 import {
   CLIENT_LAYERS, FLAG_COAST, FLAG_EDITED, LAYERS, SEA_LEVEL, WorldGrid, defaultGenParams, effectiveTemperature,
   landHeight01, type WorldGenParams,
@@ -70,6 +71,8 @@ export class WorldHost {
   meta!: WorldMeta;
   grid!: WorldGrid;
   sim: SimState = { speed: 1, paused: false };
+  animals!: AnimalSystem;
+  private lastEntityFlush = 0;
   private systems: SimSystem[] = DEFAULT_SYSTEMS;
   private seedHash = 0;
   private dirtySave = new Set<number>();
@@ -120,6 +123,13 @@ export class WorldHost {
     const stored = this.store.loadWorld(id);
     this.remapPalette(stored.grid, stored.palette);
     this.install(stored.meta, stored.grid, stored.sim);
+    const ents = this.store.loadEntities(id);
+    if (ents) this.animals.load(ents);
+    else {
+      // Worlds from before wildlife existed get their animals now.
+      const n = this.animals.populate(this.grid, this.seedHash);
+      if (n > 0) this.logEvent('fauna.populated', 'important', `Wild animals spread across the land (${n} in ${this.reg.species.length} species).`);
+    }
     this.store.setSetting('active_world', id);
   }
 
@@ -150,6 +160,7 @@ export class WorldHost {
     this.strokes.clear();
     this.tickDebt = 0;
     this.lastCheckpointYear = dateFromTick(meta.tick, meta.calendar).year;
+    this.animals = new AnimalSystem(this.reg);
   }
 
   async createWorld(opts: {
@@ -168,10 +179,14 @@ export class WorldHost {
         parentWorldId: null, parentSnapshotId: null, origin: opts.heightmap ? 'imported-heightmap' : 'generated',
       };
       this.store.createWorld(meta, grid, this.palette, { speed: 1, paused: false });
+      const fauna = new AnimalSystem(this.reg);
+      const spawned = fauna.populate(grid, seedHashOf(params.seed));
+      this.store.saveEntities(meta.id, fauna.serialize());
       this.store.setThumbnail(meta.id, this.thumbnail(grid));
       this.store.addEvent(meta.id, 0, 'world.created', 'important',
         `The world "${meta.name}" was shaped from seed "${params.seed}" (${params.width}×${params.height}, ${params.shape}).`,
         { ...report, seed: params.seed });
+      if (spawned) this.store.addEvent(meta.id, 0, 'fauna.populated', 'info', `${spawned} wild animals of ${this.reg.species.length} species roam the new world.`);
       if (opts.activate !== false) await this.activate(meta.id);
       return meta;
     } finally {
@@ -237,6 +252,10 @@ export class WorldHost {
       this.lastNetFlush = wall;
       void this.flushNet();
     }
+    if (wall - this.lastEntityFlush >= 200 && this.hooks.clientCount() > 0) {
+      this.lastEntityFlush = wall;
+      void this.entityFrame().then((f) => f && this.hooks.broadcastBinary(f));
+    }
     if (wall - this.lastStatus >= 250) {
       this.lastStatus = wall;
       this.hooks.broadcast({ type: 'sim', sim: this.status() });
@@ -253,6 +272,9 @@ export class WorldHost {
       emit: (type, severity, message, data) => this.logEvent(type, severity, message, data),
     };
     for (const s of this.systems) if (this.meta.tick % s.interval === 0) s.run(ctx);
+    this.animals.step(this.grid, this.meta.tick, this.seedHash, daylight(dateFromTick(this.meta.tick, this.meta.calendar).timeOfDay), {
+      emit: ctx.emit, touch: ctx.touch,
+    });
     const year = dateFromTick(this.meta.tick, this.meta.calendar).year;
     const every = this.config.checkpointEveryYears;
     if (every > 0 && year - this.lastCheckpointYear >= every) {
@@ -270,7 +292,7 @@ export class WorldHost {
   status(): SimStatus {
     return {
       tick: this.meta?.tick ?? 0, speed: this.sim.speed, paused: this.sim.paused, tps: Math.round(this.stats.tps * 10) / 10,
-      tickMs: Math.round(this.stats.tickMs * 1000) / 1000, lagging: this.stats.lagging, population: 0, civilizations: 0,
+      tickMs: Math.round(this.stats.tickMs * 1000) / 1000, lagging: this.stats.lagging, population: 0, civilizations: 0, fauna: this.animals?.count ?? 0,
     };
   }
 
@@ -332,8 +354,21 @@ export class WorldHost {
     return true;
   }
 
-  inspect(x: number, y: number): TileInfo | null {
-    return inspectTile(this.grid, this.reg, this.meta, x, y);
+  inspect(x: number, y: number, fx?: number, fy?: number): TileInfo | null {
+    const info = inspectTile(this.grid, this.reg, this.meta, x, y);
+    if (info) {
+      const a = this.animals.nearestTo(fx ?? x + 0.5, fy ?? y + 0.5, 1.2);
+      info.animal = a >= 0 ? this.animals.info(a) : null;
+    }
+    return info;
+  }
+
+  spawnAnimals(species: string, x: number, y: number, count: number, who = 'A god'): number {
+    const s = this.reg.speciesIdx(species);
+    if (s === undefined) throw new Error(`Unknown species "${species}"`);
+    const ids = this.animals.spawnNear(this.grid, s, x, y, count, this.meta.tick * 7 + x * 31 + y);
+    if (ids.length) this.logEvent('god.spawn', 'info', `${who} brought ${ids.length} ${ids.length > 1 ? (this.reg.species[s]!.plural ?? this.reg.species[s]!.name + 's').toLowerCase() : this.reg.species[s]!.name.toLowerCase()} into the world.`, { species, count: ids.length });
+    return ids.length;
   }
 
   // ------------------------------------------------------------- events
@@ -353,6 +388,7 @@ export class WorldHost {
     if (!this.meta) return 0;
     const t0 = performance.now();
     const n = this.store.saveWorld(this.meta, this.grid, this.palette, this.sim, this.dirtySave);
+    this.store.saveEntities(this.meta.id, this.animals.serialize());
     this.dirtySave.clear();
     this.lastSave = Date.now();
     this.lastSaveAt = new Date().toISOString();
@@ -411,6 +447,12 @@ export class WorldHost {
     CLIENT_LAYERS.forEach((l, k) => raw.set(this.grid.layers[l], k * n));
     const header: WorldFrameHeader = { worldId: this.meta.id, width: this.grid.width, height: this.grid.height, layers: [...CLIENT_LAYERS], compressed: 'deflate-raw' };
     return encodeBinary(BIN_WORLD, header, await deflateRawAsync(raw, { level: 3 }));
+  }
+
+  async entityFrame(): Promise<Uint8Array | null> {
+    if (!this.meta) return null;
+    const raw = this.animals.netSnapshot();
+    return encodeBinary(BIN_ENTITIES, { worldId: this.meta.id, count: this.animals.count, tick: this.meta.tick, compressed: 'deflate-raw' }, await deflateRawAsync(raw, { level: 1 }));
   }
 
   private async sendWorldToAll(): Promise<void> {

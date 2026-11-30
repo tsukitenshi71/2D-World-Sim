@@ -12,8 +12,23 @@ import type { EditTool } from '../../../shared/edits.ts';
 import type { WorldClient } from '../net/client.ts';
 import { CHUNK_PX, TILE_PX, paintChunk, type ArtEnv } from './tileArt.ts';
 import { RealisticTerrain } from './realistic.ts';
+import { CreatureLayer } from './creatureLayer.ts';
 
 export type ArtStyle = 'realistic' | 'pixel';
+
+/** Sprite tint matching the terrain shader's sun/ambient light (warm at dawn/dusk, blue at night). */
+function lightTint(day: number): number {
+  const ang = (day - 0.25) * Math.PI * 2;
+  const elev = Math.sin(ang);
+  const t = Math.min(1, Math.max(0, (elev + 0.12) / 0.34));
+  const dl = t * t * (3 - 2 * t);
+  const golden = (1 - Math.min(1, Math.max(0, (elev - 0.05) / 0.4))) * dl;
+  const r = 0.36 + dl * 0.64 + golden * 0.08;
+  const g = 0.4 + dl * 0.6 - golden * 0.12;
+  const b = 0.62 + dl * 0.38 - golden * 0.25;
+  const c = (v: number) => Math.round(Math.max(0, Math.min(1, v)) * 255);
+  return (c(r) << 16) | (c(g) << 8) | c(b);
+}
 
 function savedStyle(): ArtStyle {
   try {
@@ -23,13 +38,15 @@ function savedStyle(): ArtStyle {
   }
 }
 
-export type ToolId = 'inspect' | EditTool;
+export type ToolId = 'inspect' | 'spawn' | EditTool;
 
 export interface ToolState {
   tool: ToolId;
   radius: number;
   strength: number;
   biome: string;
+  species: string;
+  count: number;
 }
 
 interface DetailEntry {
@@ -87,10 +104,12 @@ export class WorldView {
   private unsub: (() => void)[] = [];
   /** Camera centre in world units (tile * TILE_PX) and zoom in screen px per world unit. */
   cam = { x: 0, y: 0, zoom: 0.25 };
-  tool: ToolState = { tool: 'inspect', radius: 3, strength: 0.5, biome: 'forest' };
+  tool: ToolState = { tool: 'inspect', radius: 3, strength: 0.5, biome: 'forest', species: 'deer', count: 3 };
+  readonly creatures = new CreatureLayer();
+  followId: number | null = null;
   hover: { x: number; y: number } | null = null;
   onHover?: (t: { x: number; y: number } | null) => void;
-  onInspect?: (t: { x: number; y: number }) => void;
+  onInspect?: (t: { x: number; y: number }, f: { x: number; y: number }) => void;
   onCamera?: () => void;
   showWeather = true;
   artStyle: ArtStyle = savedStyle();
@@ -121,7 +140,7 @@ export class WorldView {
     this.app.canvas.style.touchAction = 'none';
     this.mobile = matchMedia('(pointer: coarse)').matches;
     this.lodDetail.max = this.mobile ? 80 : 200;
-    this.world.addChild(this.midLayer, this.detailLayer, this.fxLayer, this.brush);
+    this.world.addChild(this.midLayer, this.detailLayer, this.fxLayer, this.creatures.container, this.brush);
     this.nightOverlay.blendMode = 'multiply';
     this.screenLayer.addChild(this.nightOverlay);
     this.app.stage.addChild(this.world, this.screenLayer);
@@ -129,6 +148,7 @@ export class WorldView {
     this.bindInput();
     this.unsub.push(this.client.subscribe(() => this.syncWorld()));
     this.unsub.push(this.client.onChunks((c) => this.onChunks(c)));
+    this.unsub.push(this.client.onFauna((snap) => this.creatures.ingest(snap, performance.now())));
     this.syncWorld();
   }
 
@@ -150,6 +170,7 @@ export class WorldView {
     const sameSize = this.grid && this.grid.width === this.client.grid.width && this.grid.height === this.client.grid.height;
     this.grid = this.client.grid;
     this.reg = this.client.registry;
+    this.creatures.setRegistry(this.reg);
     this.rgb = this.reg.biomes.map((b) => hexToRgb(b.color));
     this.env.seedHash = hashString(s.meta?.params.seed ?? '');
     for (const lod of [this.lodDetail, this.lodMid]) {
@@ -337,6 +358,18 @@ export class WorldView {
     }
     this.updateWeather(now, date.seasonIndex, sw, sh);
     this.updateBrush();
+    if (this.followId !== null) {
+      const p = this.creatures.positionOf(this.followId, now);
+      if (p) {
+        this.cam.x += (p.x * TILE_PX - this.cam.x) * 0.15;
+        this.cam.y += (p.y * TILE_PX - this.cam.y) * 0.15;
+      } else this.followId = null;
+    }
+    {
+      const a0 = this.screenToWorld(0, 0);
+      const b0 = this.screenToWorld(sw, sh);
+      this.creatures.update(now, { x0: a0.x / TILE_PX, y0: a0.y / TILE_PX, x1: b0.x / TILE_PX, y1: b0.y / TILE_PX }, this.cam.zoom * TILE_PX, lightTint(date.timeOfDay));
+    }
     this.stats.fps = Math.round(this.app.ticker.FPS);
     this.adaptQuality(now);
   }
@@ -527,7 +560,7 @@ export class WorldView {
 
   private updateBrush(): void {
     this.brush.clear();
-    if (!this.hover || this.tool.tool === 'inspect') return;
+    if (!this.hover || this.tool.tool === 'inspect' || this.tool.tool === 'spawn') return;
     const r = (this.tool.radius + 0.5) * TILE_PX;
     const cx = (this.hover.x + 0.5) * TILE_PX;
     const cy = (this.hover.y + 0.5) * TILE_PX;
@@ -551,10 +584,10 @@ export class WorldView {
 
     const sendEdit = (t: { x: number; y: number }) => {
       const tool = this.tool;
-      if (tool.tool === 'inspect') return;
+      if (tool.tool === 'inspect' || tool.tool === 'spawn') return;
       this.client.send({
         type: 'edit', strokeId,
-        cmd: { tool: tool.tool, x: t.x, y: t.y, radius: tool.radius, strength: tool.strength, biome: tool.tool === 'paint' ? tool.biome : undefined },
+        cmd: { tool: tool.tool as EditTool, x: t.x, y: t.y, radius: tool.radius, strength: tool.strength, biome: tool.tool === 'paint' ? tool.biome : undefined },
       });
       lastSent = t;
     };
@@ -591,6 +624,13 @@ export class WorldView {
       downAt = p;
       moved = 0;
       const canEdit = this.client.state.role === 'god';
+      if (e.button === 0 && canEdit && this.tool.tool === 'spawn') {
+        const t = this.screenToTile(p.x, p.y);
+        if (this.grid?.inBounds(t.x, t.y)) this.client.send({ type: 'spawn', species: this.tool.species, x: t.x, y: t.y, count: this.tool.count });
+        mode = 'pan';
+        moved = 99;
+        return;
+      }
       if (e.button === 1 || e.button === 2 || this.tool.tool === 'inspect' || !canEdit) {
         mode = 'pan';
       } else {
@@ -635,7 +675,8 @@ export class WorldView {
       pointers.delete(e.pointerId);
       if (mode === 'pan' && moved < 6 && e.button === 0) {
         const t = this.screenToTile(downAt.x, downAt.y);
-        if (this.grid?.inBounds(t.x, t.y)) this.onInspect?.(t);
+        const w = this.screenToWorld(downAt.x, downAt.y);
+        if (this.grid?.inBounds(t.x, t.y)) this.onInspect?.(t, { x: w.x / TILE_PX, y: w.y / TILE_PX });
       }
       endStroke();
       mode = pointers.size ? mode : 'none';

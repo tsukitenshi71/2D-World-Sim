@@ -49,6 +49,8 @@ export interface SimStatus {
   lagging: boolean;
   population: number;
   civilizations: number;
+  /** wild animals alive */
+  fauna: number;
 }
 
 export interface ClientInfo {
@@ -71,6 +73,7 @@ export interface TileInfo {
   resource: string | null;
   coast: boolean;
   edited: boolean;
+  animal?: import('./sim/animals.ts').AnimalInfo | null;
 }
 
 export type ServerMessage =
@@ -108,7 +111,8 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('endStroke'), strokeId: z.string().min(1).max(64) }),
   z.object({ type: z.literal('undo') }),
   z.object({ type: z.literal('redo') }),
-  z.object({ type: z.literal('inspect'), x: coord, y: coord }),
+  z.object({ type: z.literal('inspect'), x: coord, y: coord, fx: z.number().min(0).max(8192).optional(), fy: z.number().min(0).max(8192).optional() }),
+  z.object({ type: z.literal('spawn'), species: z.string().min(1).max(48), x: coord, y: coord, count: z.number().int().min(1).max(30) }),
   z.object({ type: z.literal('ping'), t: z.number() }),
 ]);
 export type ClientMessage = z.infer<typeof ClientMessageSchema>;
@@ -116,6 +120,15 @@ export type ClientMessage = z.infer<typeof ClientMessageSchema>;
 // ------------------------------------------------------------ binary frames
 export const BIN_WORLD = 1;
 export const BIN_CHUNKS = 2;
+export const BIN_ENTITIES = 3;
+
+/** Header of BIN_ENTITIES: deflated 12-byte records (see AnimalSystem.netSnapshot). */
+export interface EntitiesFrameHeader {
+  worldId: string;
+  count: number;
+  tick: number;
+  compressed: 'deflate-raw';
+}
 
 /** [u8 kind][u32 header length][header JSON][payload] */
 export function encodeBinary(kind: number, header: unknown, payload: Uint8Array): Uint8Array {

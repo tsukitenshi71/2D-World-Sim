@@ -30,6 +30,7 @@ export function WidgetScreen({ client }: { client: WorldClient }) {
         <div className="w-nums">
           <span title="Population (villagers arrive in Phase 3)">👥 {sim?.population ?? 0}</span>
           <span title="Civilizations (Phase 3)">🏛️ {sim?.civilizations ?? 0}</span>
+          <span title="Wild animals">🦌 {sim?.fauna ?? 0}</span>
           <span title="Simulation speed">{sim?.paused ? '⏸ paused' : `⏩ ${sim?.speed ?? 1}×`}</span>
         </div>
       </div>

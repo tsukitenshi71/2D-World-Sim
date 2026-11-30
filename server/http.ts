@@ -234,6 +234,14 @@ export function createHandler(host: WorldHost, net: NetHub, paths: Paths, shutdo
           resources: host.reg.resources.map((r, k) => ({ id: r.id, name: r.name, color: r.color, tiles: resCounts[k + 1] })),
         });
       }
+      case 'GET /stats/fauna': {
+        if (!host.hasWorld()) return sendJson(res, 200, { species: [] });
+        const pops = host.animals.populations();
+        return sendJson(res, 200, {
+          total: host.animals.count,
+          species: host.reg.species.map((s) => ({ id: s.id, name: s.name, diet: s.diet, count: pops[s.id] ?? 0 })),
+        });
+      }
       case 'POST /admin/shutdown':
         adminOnly();
         sendJson(res, 200, { ok: true });

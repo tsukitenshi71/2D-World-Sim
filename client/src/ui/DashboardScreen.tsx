@@ -51,6 +51,8 @@ export function DashboardScreen({ client }: { client: WorldClient }) {
   const [status, setStatus] = useState<HostStatus | null>(null);
   const [perf, setPerf] = useState<Perf>([]);
   const [biomes, setBiomes] = useState<Biomes | null>(null);
+  const [fauna, setFauna] = useState<Awaited<ReturnType<typeof api.fauna>> | null>(null);
+  useInterval(() => api.fauna().then(setFauna).catch(() => {}), 3000);
   const [q, setQ] = useState('');
   const [sev, setSev] = useState('');
   const [history, setHistory] = useState<WorldEvent[]>([]);
@@ -136,6 +138,25 @@ export function DashboardScreen({ client }: { client: WorldClient }) {
           <h2>Underground resources</h2>
           {biomes && <Bars rows={biomes.resources.map((r) => ({ label: r.name, value: r.tiles, color: r.color }))} />}
           <p className="muted small">Share of all resource-bearing tiles.</p>
+        </section>
+
+        <section className="card">
+          <h2>Wildlife</h2>
+          {fauna ? (
+            <>
+              <p><b>{fauna.total}</b> animals in {fauna.species.filter((x) => x.count > 0).length} living species</p>
+              <ul className="bars">
+                {fauna.species.map((x) => (
+                  <li key={x.id}>
+                    <span className="bar-label">{x.name}</span>
+                    <span className="bar-track"><span className="bar-fill" style={{ width: `${Math.min(100, (x.count / Math.max(1, ...fauna.species.map((y) => y.count))) * 100)}%`, background: x.diet === 'carnivore' ? '#e66a5a' : x.diet === 'omnivore' ? '#e6a85a' : '#7bc96f' }} /></span>
+                    <span className="bar-val">{x.count}</span>
+                  </li>
+                ))}
+              </ul>
+              <p className="muted small">Green herbivores · orange omnivores · red carnivores.</p>
+            </>
+          ) : <p className="muted">Loading…</p>}
         </section>
 
         <section className="card">

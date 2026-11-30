@@ -1,6 +1,6 @@
 # Project state
 
-_Last updated: Phase 1 complete (v0.1.0)._
+_Last updated: Phase 1 complete; Phase 2 (wildlife) first slice in progress._
 
 ## Working and verified
 | Area | Status | Verified by |
@@ -22,10 +22,18 @@ _Last updated: Phase 1 complete (v0.1.0)._
 | Views: game, mini widget (+ always-on-top PiP pin), dashboard (perf charts, biomes, resources, history) | ✅ | playtest |
 | Mobile layout (phone), no horizontal overflow | ✅ | playtest (Pixel 7) |
 | Multi-client sync (all views share one world) | ✅ | host test, playtest 4 clients |
+| Wildlife: 8 species in the content pack (rabbit, red deer, wild sheep, bison, wild boar, red fox, grey wolf, brown bear) | ✅ | tests/animals.test.ts |
+| Animal behaviour: graze (eats vegetation), hunt, flee, herd, breed (crowding limits), rest at night, starvation, old age, predation, migration-based recovery, extinction events | ✅ | tests + `scripts/ecosim.ts` (400-day run) |
+| Illustrated animated creature sprites (walk/graze/rest, fur shading, antlers/tusks/horns/wool), depth-sorted, day/night tint | ✅ | `scripts/bestiary.mjs`, `scripts/animal-shots.mjs` |
+| Spawn-animals god tool, animal inspector + follow camera, wildlife dashboard card, widget animal count | ✅ | playtest, host test |
+| Wildlife persisted with worlds, checkpoints, branches, duplicates and exports (store schema v2) | ✅ | host test |
 
-Latest: 26/26 unit+integration tests, 20/20 playtest checks (fps not judged on software GPUs). Benchmarks in `reports/benchmark.md`.
+Latest: 33/33 unit+integration tests, 20/20 playtest checks (fps not judged on software GPUs). Benchmarks in `reports/benchmark.md`.
 
 ## Not yet / known gaps
+- Ecosystem balance is plausible but cyclical: predators boom and bust, small species can die out and return via migration. Tune in the content pack.
+- Wildlife costs ~0.5 ms per tick at ~3,500 animals on the dev container (≈60× max speed); spatial queries can be optimised further.
+- Remaining Phase 2: plant species/forest spread, disease, simulated weather and disasters, birds/fish, PNG sprite import.
 - Realistic renderer has only been measured on a software GPU here (2–9 fps); real GPUs are expected to be far faster, and dynamic resolution protects slow phones. Confirm on the RTX 3060 and a real phone.
 - Lakes from generation are flood-fill shaped (angular); worldgen should round them.
 - Population and civilizations are 0 (Phase 3). AI panels are placeholders (Phase 4).

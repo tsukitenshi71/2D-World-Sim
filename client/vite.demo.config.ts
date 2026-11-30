@@ -8,7 +8,7 @@ const root = fileURLToPath(new URL('.', import.meta.url));
 export default defineConfig({
   root,
   plugins: [react()],
-  build: {
+  build: { minify: process.env.NOMINIFY ? false : 'esbuild',
     outDir: 'dist-demo', emptyOutDir: true, target: 'es2022', cssCodeSplit: false, assetsInlineLimit: 1e9, chunkSizeWarningLimit: 4000,
     rollupOptions: {
       input: fileURLToPath(new URL('demo.html', import.meta.url)),

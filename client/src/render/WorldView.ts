@@ -37,7 +37,16 @@ interface Particle {
   vy: number;
 }
 
-const MIN_DETAIL_TILE_PX = 2.5;
+const DETAIL_TILE_PX = 4.5;
+const MID_TILE_PX = 0.9;
+
+interface LodCache {
+  map: Map<number, DetailEntry>;
+  ppt: number;
+  max: number;
+  budget: number;
+  layer: Container;
+}
 
 export class WorldView {
   app = new Application();
@@ -50,8 +59,9 @@ export class WorldView {
   overviewData: Uint8ClampedArray | null = null;
   private overviewDirty = false;
   private overviewLastUpload = 0;
-  private detail = new Map<number, DetailEntry>();
-  private maxDetail = 160;
+  private midLayer = new Container();
+  private lodDetail: LodCache = { map: new Map(), ppt: TILE_PX, max: 200, budget: 3, layer: this.detailLayer };
+  private lodMid: LodCache = { map: new Map(), ppt: 2, max: 1500, budget: 24, layer: this.midLayer };
   private nightOverlay = new Graphics();
   private brush = new Graphics();
   private sparkles: Particle[] = [];
@@ -90,8 +100,8 @@ export class WorldView {
     if (this.disposed) return;
     this.el.appendChild(this.app.canvas);
     this.app.canvas.style.touchAction = 'none';
-    this.maxDetail = matchMedia('(pointer: coarse)').matches ? 90 : 220;
-    this.world.addChild(this.detailLayer, this.fxLayer, this.brush);
+    this.lodDetail.max = matchMedia('(pointer: coarse)').matches ? 80 : 200;
+    this.world.addChild(this.midLayer, this.detailLayer, this.fxLayer, this.brush);
     this.nightOverlay.blendMode = 'multiply';
     this.screenLayer.addChild(this.nightOverlay);
     this.app.stage.addChild(this.world, this.screenLayer);
@@ -122,8 +132,10 @@ export class WorldView {
     this.reg = this.client.registry;
     this.rgb = this.reg.biomes.map((b) => hexToRgb(b.color));
     this.env.seedHash = hashString(s.meta?.params.seed ?? '');
-    for (const e of this.detail.values()) this.destroyDetail(e);
-    this.detail.clear();
+    for (const lod of [this.lodDetail, this.lodMid]) {
+      for (const e of lod.map.values()) this.destroyDetail(e);
+      lod.map.clear();
+    }
     this.buildOverview();
     if (first || !sameSize) this.fitWorld();
   }
@@ -136,6 +148,7 @@ export class WorldView {
     this.overviewSource = new BufferImageSource({
       resource: new Uint8Array(this.overviewData.buffer), width: g.width, height: g.height, scaleMode: 'nearest',
     });
+    this.overviewSource.scaleMode = 'linear';
     this.overviewSprite = new Sprite(new Texture({ source: this.overviewSource }));
     this.overviewSprite.scale.set(TILE_PX);
     this.world.addChildAt(this.overviewSprite, 0);
@@ -158,9 +171,12 @@ export class WorldView {
       const cy = Math.floor(c / g.chunksX);
       this.paintOverview(cx * CHUNK, cy * CHUNK, CHUNK, CHUNK);
       // Neighbours too: shorelines and hillshade read across chunk edges.
-      for (const [dx, dy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-        const e = this.detail.get((cy + dy) * g.chunksX + cx + dx);
-        if (e && cx + dx >= 0 && cx + dx < g.chunksX) e.stale = true;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        if (cx + dx < 0 || cx + dx >= g.chunksX) continue;
+        for (const lod of [this.lodDetail, this.lodMid]) {
+          const e = lod.map.get((cy + dy) * g.chunksX + cx + dx);
+          if (e) e.stale = true;
+        }
       }
     }
     this.overviewDirty = true;
@@ -250,7 +266,7 @@ export class WorldView {
       this.envKey = key;
       this.env.swing = Math.round(swing * 6) / 6;
       this.env.seasonIndex = date.seasonIndex;
-      for (const e of this.detail.values()) e.stale = true;
+      for (const lod of [this.lodDetail, this.lodMid]) for (const e of lod.map.values()) e.stale = true;
       this.paintOverview(0, 0, g.width, g.height);
       this.overviewDirty = true;
     }
@@ -269,14 +285,19 @@ export class WorldView {
   }
 
   private updateDetail(now: number): void {
-    const g = this.grid!;
     const tilePx = this.cam.zoom * TILE_PX;
-    const useDetail = tilePx >= MIN_DETAIL_TILE_PX;
-    for (const e of this.detail.values()) e.sprite.visible = false;
-    if (!useDetail) {
-      this.stats.detailChunks = 0;
-      return;
-    }
+    const lods = [this.lodDetail, this.lodMid];
+    const active = tilePx >= DETAIL_TILE_PX ? this.lodDetail : tilePx >= MID_TILE_PX ? this.lodMid : null;
+    for (const lod of lods) for (const e of lod.map.values()) e.sprite.visible = false;
+    this.stats.detailChunks = 0;
+    if (!active) return;
+    // Mid level stays visible underneath detail while detail chunks are still being painted.
+    if (active === this.lodDetail) this.showLod(this.lodMid, now, tilePx, true);
+    this.stats.detailChunks = this.showLod(active, now, tilePx, false);
+  }
+
+  private showLod(lod: LodCache, now: number, tilePx: number, onlyCached: boolean): number {
+    const g = this.grid!;
     const a = this.screenToWorld(0, 0);
     const b = this.screenToWorld(this.app.screen.width, this.app.screen.height);
     const cx0 = Math.max(0, Math.floor(a.x / CHUNK_PX));
@@ -288,22 +309,24 @@ export class WorldView {
     const ccy = (cy0 + cy1) / 2;
     for (let cy = cy0; cy <= cy1; cy++) for (let cx = cx0; cx <= cx1; cx++) want.push({ c: cy * g.chunksX + cx, d: (cx - ccx) ** 2 + (cy - ccy) ** 2 });
     want.sort((p, q) => p.d - q.d);
-    let budget = 6; // chunk paints per frame keeps frames smooth
-    const scaleMode = tilePx >= TILE_PX * 0.99 ? 'nearest' : 'linear';
+    let budget = onlyCached ? 0 : lod.budget;
+    const texelsPerScreenPx = lod.ppt / tilePx;
+    const scaleMode = texelsPerScreenPx <= 1.01 ? 'nearest' : 'linear';
     let shown = 0;
+    const started = performance.now();
     for (const { c } of want) {
-      let e = this.detail.get(c);
+      let e = lod.map.get(c);
       if (!e || e.stale) {
-        if (budget <= 0) {
+        if (budget <= 0 || performance.now() - started > 10) {
           if (e) {
-            e.sprite.visible = true; // show slightly stale art rather than nothing
+            e.sprite.visible = true; // slightly stale art beats a hole
             shown++;
           }
           continue;
         }
         budget--;
-        e = e ?? this.createDetail(c);
-        paintChunk(g, this.reg!, c % g.chunksX, Math.floor(c / g.chunksX), this.env, e.data);
+        e = e ?? this.createChunkEntry(lod, c);
+        paintChunk(g, this.reg!, c % g.chunksX, Math.floor(c / g.chunksX), this.env, e.data, lod.ppt);
         e.source.update();
         e.stale = false;
         this.stats.painted++;
@@ -313,25 +336,27 @@ export class WorldView {
       e.lastUsed = now;
       shown++;
     }
-    this.stats.detailChunks = shown;
-    if (this.detail.size > this.maxDetail) {
-      const old = [...this.detail.entries()].filter(([, e]) => !e.sprite.visible).sort((p, q) => p[1].lastUsed - q[1].lastUsed);
-      for (const [c, e] of old.slice(0, this.detail.size - this.maxDetail)) {
+    if (lod.map.size > lod.max) {
+      const old = [...lod.map.entries()].filter(([, e]) => !e.sprite.visible).sort((p, q) => p[1].lastUsed - q[1].lastUsed);
+      for (const [c, e] of old.slice(0, lod.map.size - lod.max)) {
         this.destroyDetail(e);
-        this.detail.delete(c);
+        lod.map.delete(c);
       }
     }
+    return shown;
   }
 
-  private createDetail(c: number): DetailEntry {
+  private createChunkEntry(lod: LodCache, c: number): DetailEntry {
     const g = this.grid!;
-    const data = new Uint8ClampedArray(CHUNK_PX * CHUNK_PX * 4);
-    const source = new BufferImageSource({ resource: new Uint8Array(data.buffer), width: CHUNK_PX, height: CHUNK_PX, scaleMode: 'nearest' });
+    const px = CHUNK * lod.ppt;
+    const data = new Uint8ClampedArray(px * px * 4);
+    const source = new BufferImageSource({ resource: new Uint8Array(data.buffer), width: px, height: px, scaleMode: 'nearest' });
     const sprite = new Sprite(new Texture({ source }));
     sprite.position.set((c % g.chunksX) * CHUNK_PX, Math.floor(c / g.chunksX) * CHUNK_PX);
-    this.detailLayer.addChild(sprite);
+    sprite.scale.set(TILE_PX / lod.ppt);
+    lod.layer.addChild(sprite);
     const e: DetailEntry = { sprite, source, data, stale: true, lastUsed: 0 };
-    this.detail.set(c, e);
+    lod.map.set(c, e);
     return e;
   }
 

@@ -16,7 +16,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "node --disable-warning=ExperimentalWarning --test --test-reporter=spec tests/*.test.ts",
     "bench": "node --disable-warning=ExperimentalWarning scripts/bench.ts",
-    "playtest": "node scripts/playtest.mjs"
+    "playtest": "node scripts/playtest.mjs",
+    "build:demo": "vite build --config client/vite.demo.config.ts && node scripts/inline-demo.mjs"
   },
   "dependencies": {
     "ws": "^8.23.1",

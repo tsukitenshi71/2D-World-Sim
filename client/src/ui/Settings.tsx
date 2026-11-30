@@ -7,7 +7,13 @@ import { NOTIFY_CATEGORIES, loadPrefs, savePrefs, type NotifyPrefs } from './not
 
 export function SettingsModal({ client, s, view, onClose }: { client: WorldClient; s: ClientState; view: WorldView | null; onClose: () => void }) {
   const [prefs, setPrefs] = useState<NotifyPrefs>(loadPrefs);
-  const [name, setName] = useState(() => localStorage.getItem('aiworld.name') ?? '');
+  const [name, setName] = useState(() => {
+    try {
+      return localStorage.getItem('aiworld.name') ?? '';
+    } catch {
+      return '';
+    }
+  });
   const [weather, setWeather] = useState(view?.showWeather ?? true);
   const [perm, setPerm] = useState(typeof Notification !== 'undefined' ? Notification.permission : 'unsupported');
   const update = (p: NotifyPrefs) => {
@@ -22,7 +28,9 @@ export function SettingsModal({ client, s, view, onClose }: { client: WorldClien
           <div className="row">
             <input value={name} maxLength={32} onChange={(e) => setName(e.target.value)} placeholder="Player" />
             <button className="btn" onClick={() => {
-              localStorage.setItem('aiworld.name', name);
+              try {
+                localStorage.setItem('aiworld.name', name);
+              } catch { /* storage unavailable */ }
               client.send({ type: 'hello', name, view: 'game' });
             }}>Save</button>
           </div>
@@ -53,10 +61,10 @@ export function SettingsModal({ client, s, view, onClose }: { client: WorldClien
           {perm === 'denied' && <span className="muted small"> (blocked in browser settings)</span>}
         </label>
         <h3>Host</h3>
-        <p className="muted small">
+        {client.offline ? <p className="muted small">Phone demo: this world lives only in this page. Install the full app on a PC for a persistent world that keeps running.</p> : <p className="muted small">
           Host {s.appVersion} · {s.clients.length} connected · latency {s.latencyMs ?? '—'} ms. Closing this browser does not stop the world.
-        </p>
-        {s.role === 'god' && (
+        </p>}
+        {s.role === 'god' && !client.offline && (
           <div className="row">
             <button className="btn" onClick={() => api.save()}>Save now</button>
             <button className="btn danger" onClick={() => {

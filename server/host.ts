@@ -17,6 +17,7 @@ import {
   landHeight01, type WorldGenParams,
 } from '../shared/world.ts';
 import { renderOverview } from '../shared/render/palette.ts';
+import { inspectTile } from '../shared/inspect.ts';
 import type { HostConfig } from './config.ts';
 import { encodePng } from './png.ts';
 import type { Palette, SimState, WorldStore } from './store.ts';
@@ -332,23 +333,7 @@ export class WorldHost {
   }
 
   inspect(x: number, y: number): TileInfo | null {
-    if (!this.grid.inBounds(x, y)) return null;
-    const i = this.grid.idx(x, y);
-    const L = this.grid.layers;
-    const h = L.height[i]!;
-    const d = dateFromTick(this.meta.tick, this.meta.calendar);
-    const swing = Math.sin((d.yearProgress - 0.125) * Math.PI * 2);
-    const t = effectiveTemperature(L.temperature[i]!, h);
-    const res = L.resource[i]!;
-    return {
-      x, y, biome: this.reg.biomes[L.biome[i]!]?.id ?? 'unknown', height: h,
-      elevationMeters: h >= SEA_LEVEL ? Math.round(landHeight01(h) * 4800) : -Math.round(((SEA_LEVEL - h) / SEA_LEVEL) * 6000),
-      temperatureC: Math.round((t * 65 - 25 + swing * 9) * 10) / 10,
-      rainfall: Math.round((L.rainfall[i]! / 255) * 100), fertility: Math.round((L.fertility[i]! / 255) * 100),
-      vegetation: Math.round((L.vegetation[i]! / 255) * 100),
-      resource: res ? (this.reg.resources[res - 1]?.id ?? null) : null,
-      coast: !!(L.flags[i]! & FLAG_COAST), edited: !!(L.flags[i]! & FLAG_EDITED),
-    };
+    return inspectTile(this.grid, this.reg, this.meta, x, y);
   }
 
   // ------------------------------------------------------------- events

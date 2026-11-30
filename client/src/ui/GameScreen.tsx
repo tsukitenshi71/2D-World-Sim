@@ -8,6 +8,8 @@ import { WorldManager } from './WorldManager.tsx';
 import { SettingsModal } from './Settings.tsx';
 import { openWidgetWindow, pinWidget, canPin } from './widgetWindow.ts';
 import { installTestHook } from './testHook.ts';
+import { DemoWorldModal } from '../demo/DemoWorldModal.tsx';
+import type { LocalClient } from '../demo/LocalClient.ts';
 
 const TOOLS: { id: ToolId; icon: string; label: string; key: string }[] = [
   { id: 'inspect', icon: '🔍', label: 'Inspect & pan', key: '1' },
@@ -107,11 +109,13 @@ export function GameScreen({ client }: { client: WorldClient }) {
         </div>
         <SpeedControls client={client} s={s} />
         <div className="tb-right">
-          <HostBadge s={s} />
-          <button className="btn icon ghost" title="Timeline checkpoints" onClick={() => setPanel('timeline')}>⏳</button>
-          <button className="btn icon ghost" title="Open mini widget window" onClick={openWidgetWindow}>🗔</button>
-          {canPin() && <button className="btn icon ghost" title="Pin always-on-top mini widget" onClick={() => void pinWidget(client)}>📌</button>}
-          <a className="btn icon ghost" title="Dashboard" href="/dashboard" target="aiworld-dashboard">📊</a>
+          {client.offline ? <span className="badge">Demo</span> : <>
+            <HostBadge s={s} />
+            <button className="btn icon ghost" title="Timeline checkpoints" onClick={() => setPanel('timeline')}>⏳</button>
+            <button className="btn icon ghost" title="Open mini widget window" onClick={openWidgetWindow}>🗔</button>
+            {canPin() && <button className="btn icon ghost" title="Pin always-on-top mini widget" onClick={() => void pinWidget(client)}>📌</button>}
+            <a className="btn icon ghost" title="Dashboard" href="/dashboard" target="aiworld-dashboard">📊</a>
+          </>}
           <button className="btn icon ghost" title="Settings" onClick={() => setPanel('settings')}>⚙️</button>
         </div>
       </header>
@@ -189,7 +193,8 @@ export function GameScreen({ client }: { client: WorldClient }) {
 
       <Toasts client={client} s={s} />
       <ConnectionOverlay s={s} />
-      {(panel === 'worlds' || panel === 'timeline') && <WorldManager s={s} initialTab={panel === 'timeline' ? 'timeline' : 'worlds'} onClose={() => setPanel('none')} />}
+      {client.offline && panel === 'worlds' && <DemoWorldModal client={client as LocalClient} onClose={() => setPanel('none')} />}
+      {!client.offline && (panel === 'worlds' || panel === 'timeline') && <WorldManager s={s} initialTab={panel === 'timeline' ? 'timeline' : 'worlds'} onClose={() => setPanel('none')} />}
       {panel === 'settings' && <SettingsModal client={client} s={s} view={view} onClose={() => setPanel('none')} />}
     </div>
   );

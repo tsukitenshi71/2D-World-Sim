@@ -50,17 +50,19 @@ export class WorldClient {
   registry: ContentRegistry | null = null;
   private ws: WebSocket | null = null;
   private listeners = new Set<Listener>();
-  private chunkListeners = new Set<ChunkListener>();
-  private eventListeners = new Set<EventListener>();
+  protected chunkListeners = new Set<ChunkListener>();
+  protected eventListeners = new Set<EventListener>();
   private retry = 0;
   private pingTimer?: number;
   private binQueue: Promise<void> = Promise.resolve();
   private closed = false;
   readonly view: 'game' | 'widget' | 'dashboard';
+  readonly offline: boolean;
 
-  constructor(view: 'game' | 'widget' | 'dashboard') {
+  constructor(view: 'game' | 'widget' | 'dashboard', opts: { offline?: boolean } = {}) {
     this.view = view;
-    this.connect();
+    this.offline = !!opts.offline;
+    if (!this.offline) this.connect();
   }
 
   // ------------------------------------------------------------ observable
@@ -81,7 +83,7 @@ export class WorldClient {
     return () => this.eventListeners.delete(fn);
   }
 
-  private set(patch: Partial<ClientState>): void {
+  protected set(patch: Partial<ClientState>): void {
     this.state = { ...this.state, ...patch };
     for (const l of this.listeners) l();
   }

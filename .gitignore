@@ -4,3 +4,5 @@ data/
 reports/*.log
 reports/screenshots/
 *.tsbuildinfo
+client/dist-demo/
+reports/demo/

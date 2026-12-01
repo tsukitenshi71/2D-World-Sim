@@ -9,3 +9,4 @@ art/sk/**/out/
 art/__pycache__/
 reports/*.png
 reports/vite.log
+art/sk/**/.kilncache/

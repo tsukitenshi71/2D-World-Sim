@@ -186,6 +186,7 @@ export class Game {
       },
       event: (type, sev, msg, data) => hooks.event(type, sev, msg, data),
     });
+    this.creatures.safe = { x: spawn.x, y: spawn.y };
     reg.blocks.forEach((b, k) => {
       if (!b.station) return;
       const list = this.stationCache.get(b.station) ?? [];

@@ -13,12 +13,14 @@ import { TouchControls } from './TouchControls.tsx';
 import { openWidgetWindow, pinWidget, canPin } from './widgetWindow.ts';
 import { installTestHook } from './testHook.ts';
 import { renderMap } from '../../../shared/game/map.ts';
+import { KingdomPanel, formatDays } from './KingdomPanel.tsx';
+import { SkillsPanel } from './SkillsPanel.tsx';
 
 export function GameScreen({ client, onNewWorld }: { client: WorldClient; onNewWorld?: () => void }) {
   const s = useClientState(client);
   const host = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<GameView | null>(null);
-  const [panel, setPanel] = useState<'none' | 'worlds' | 'settings' | 'timeline' | 'inventory'>('none');
+  const [panel, setPanel] = useState<'none' | 'worlds' | 'settings' | 'timeline' | 'inventory' | 'kingdom' | 'skills'>('none');
   const [station, setStation] = useState<string | null>(null);
   const [creating, setCreating] = useState(() => !storage()?.getItem('aiworld.appearance'));
   const [showEvents, setShowEvents] = useState(() => !matchMedia('(max-width: 720px)').matches);
@@ -91,6 +93,8 @@ export function GameScreen({ client, onNewWorld }: { client: WorldClient; onNewW
         setPanel((p) => (p === 'inventory' ? 'none' : 'inventory'));
       } else if (k === 'escape') setPanel('none');
       else if (k === 'f') view.interactAt(null);
+      else if (k === 'k') setPanel((p) => (p === 'kingdom' ? 'none' : 'kingdom'));
+      else if (k === 'l') setPanel((p) => (p === 'skills' ? 'none' : 'skills'));
       else if (k === 'r') client.act({ type: 'eat' });
       else if (k === 'm') view.cam.zoom = view.cam.zoom > 0.5 ? 0.18 : 2;
       else if (k === '+' || k === '=') view.zoomBy(1.25);
@@ -111,8 +115,20 @@ export function GameScreen({ client, onNewWorld }: { client: WorldClient; onNewW
   const myView = s.myId ? client.players.list.find((p) => p.id === s.myId) : undefined;
   const observer = me?.mode === 'observer';
   const admin = s.role === 'admin';
-  const date = s.meta;
-  void date;
+  const realm = s.realm;
+  const dpy = (s.meta?.calendar.daysPerSeason ?? 91) * 4;
+  const nearHearth = (() => {
+    const w = client.world;
+    const p = view?.me;
+    const reg = client.registry;
+    if (!w || !p || !reg || p.z !== 0) return false;
+    for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) {
+      const x = Math.floor(p.x) + dx;
+      const y = Math.floor(p.y) + dy;
+      if (w.inBounds(x, y, 0) && reg.blocks[w.block[w.idx(x, y, 0)]!]?.station === 'hearth') return true;
+    }
+    return false;
+  })();
 
   const finishCreator = (name: string, a: Appearance) => {
     try {
@@ -134,6 +150,11 @@ export function GameScreen({ client, onNewWorld }: { client: WorldClient; onNewW
           <button className="world-name" onClick={() => (onNewWorld ? onNewWorld() : setPanel('worlds'))} title="Worlds & timelines">{s.meta?.name ?? '…'} ▾</button>
           <DateLabel s={s} />
           <span className="pill dim level-pill">{view?.levelName() ?? ''}</span>
+          {realm && (
+            <button className={`pill war-pill ${realm.phase}`} onClick={() => setPanel('kingdom')} title="Kingdom & rival tribes (K)">
+              {realm.phase === 'growth' ? `⚔ War in ${formatDays(realm.daysToWar, dpy)}` : realm.phase === 'war' ? '⚔ WAR!' : '⏸ Era change'}
+            </button>
+          )}
         </div>
         {admin && <SpeedControls client={client} s={s} compact />}
         <div className="tb-right">
@@ -145,6 +166,8 @@ export function GameScreen({ client, onNewWorld }: { client: WorldClient; onNewW
           {!client.offline && <button className="btn icon ghost hide-sm" title="Open mini widget window" onClick={openWidgetWindow}>🗔</button>}
           {!client.offline && canPin() && <button className="btn icon ghost hide-sm" title="Pin always-on-top mini widget" onClick={() => void pinWidget(client)}>📌</button>}
           {!client.offline && <a className="btn icon ghost hide-sm" title="Dashboard" href="/dashboard" target="aiworld-dashboard">📊</a>}
+          <button className="btn icon ghost" title="Kingdom & rivals (K)" onClick={() => setPanel('kingdom')}>👑</button>
+          {me && <button className="btn icon ghost badge-host" title="Skills (L)" onClick={() => setPanel('skills')}>✦{me.points > 0 && <span className="badge">{me.points}</span>}</button>}
           <button className="btn icon ghost" title="Character" onClick={() => setCreating(true)}>🧑</button>
           <button className="btn icon ghost" title="Settings" onClick={() => setPanel('settings')}>⚙️</button>
         </div>
@@ -218,6 +241,18 @@ export function GameScreen({ client, onNewWorld }: { client: WorldClient; onNewW
       {panel === 'inventory' && me && view && <InventoryPanel client={client} view={view} me={me} station={station} onClose={() => setPanel('none')} />}
       {(panel === 'worlds' || panel === 'timeline') && <WorldManager s={s} initialTab={panel === 'timeline' ? 'timeline' : 'worlds'} onClose={() => setPanel('none')} />}
       {panel === 'settings' && <SettingsModal client={client} s={s} onClose={() => setPanel('none')} />}
+      {panel === 'kingdom' && realm && <KingdomPanel client={client} realm={realm} nearHearth={nearHearth} onClose={() => setPanel('none')} />}
+      {panel === 'skills' && me && <SkillsPanel client={client} me={me} onClose={() => setPanel('none')} />}
+      {realm?.phase === 'maintenance' && (
+        <div className="overlay maintenance">
+          <div className="overlay-card">
+            <h2>{realm.outcome === 'advance' ? 'Victory — a new era dawns' : 'The world has fallen'}</h2>
+            <p>{realm.outcome === 'advance' ? `Every rival tribe was wiped out. The world is rising into the ${realm.nextEraName}.` : 'The rival tribes destroyed the alliance. The world will be reborn in the Age of Dinosaurs.'}</p>
+            <p className="muted">Era-change maintenance until {realm.maintenanceUntil ? new Date(realm.maintenanceUntil).toLocaleString() : 'soon'}.</p>
+            <button className="btn" onClick={() => setPanel('kingdom')}>Read the chronicle</button>
+          </div>
+        </div>
+      )}
       {myView && null}
     </div>
   );

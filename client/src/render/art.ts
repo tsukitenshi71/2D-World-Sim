@@ -14,6 +14,7 @@ export const hex = (h: string): RGB => {
   const n = parseInt(h.replace('#', ''), 16);
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 };
+import { PREHISTORIC_TREES, paintPrehistoricPlant, paintPrehistoricTree } from './prehistoric.ts';
 const css = (c: RGB, a = 1) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`;
 const mix = (a: RGB, b: RGB, t: number): RGB => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 const shade = (c: RGB, k: number): RGB => (k >= 1 ? mix(c, [255, 255, 255], k - 1) : [c[0] * k, c[1] * k, c[2] * k]);
@@ -480,6 +481,7 @@ const SEASON_LEAVES: Record<string, [RGB, RGB, RGB][]> = {
 export function paintTree(b: BlockDef, season: number, variant: number): BlockArt {
   const W = 96;
   const H = 128;
+  if (PREHISTORIC_TREES.has(b.variant ?? '')) return { canvas: paintPrehistoricTree(b, season, variant), ox: W / 2 - T / 2, oy: 116 - T + 4 };
   const [c, ctx] = canvas(W, H);
   const r = prng(variant * 977 + b.id.length * 41 + season);
   const v = b.variant ?? 'oak';
@@ -684,6 +686,7 @@ export function paintTree(b: BlockDef, season: number, variant: number): BlockAr
 export function paintObject(b: BlockDef, variant: number, frame = 0, season = 1): BlockArt {
   const W = 48;
   const H = 64;
+  if (b.style === 'horsetail' || b.style === 'fern') return { canvas: paintPrehistoricPlant(b, variant, season), ox: (W - T) / 2, oy: H - T - 2 };
   const [c, ctx] = canvas(W, H);
   const r = prng(variant * 313 + b.id.length * 7 + b.id.charCodeAt(0));
   const base = hex(b.color);

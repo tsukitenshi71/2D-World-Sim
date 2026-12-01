@@ -328,3 +328,49 @@ input[type='checkbox'] { accent-color: var(--accent); }
   .game .minimap-wrap { top: 136px; }
   .game .feed { top: 222px; }
 }
+
+/* ---- realm / kingdom ---- */
+.war-pill { cursor: pointer; border: 1px solid rgba(255,255,255,.15); background: rgba(232,194,74,.14); color: #ffe7a6; font-weight: 600; }
+.war-pill.war { background: rgba(208,72,62,.85); color: #fff; animation: warpulse 1.2s ease-in-out infinite; }
+.war-pill.maintenance { background: rgba(120,120,140,.4); }
+@keyframes warpulse { 50% { filter: brightness(1.35); } }
+@media (prefers-reduced-motion: reduce) { .war-pill.war { animation: none; } }
+.badge-host { position: relative; }
+.badge { position: absolute; top: -2px; right: -2px; min-width: 16px; height: 16px; border-radius: 8px; background: var(--warn); color: #1a1206; font-size: 10px; font-weight: 700; display: grid; place-items: center; padding: 0 3px; }
+.modal.kingdom { width: min(980px, 100%); }
+.war-banner { display: flex; flex-direction: column; gap: 4px; padding: 10px 14px; border-radius: 10px; margin-bottom: 12px; background: rgba(232,194,74,.12); border: 1px solid rgba(232,194,74,.35); }
+.war-banner.war { background: rgba(208,72,62,.18); border-color: rgba(208,72,62,.6); }
+.war-banner.maintenance { background: rgba(120,120,160,.18); border-color: rgba(160,160,200,.4); }
+.war-banner span { font-size: 13px; opacity: .9; }
+.kingdom-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; }
+@media (max-width: 720px) { .kingdom-grid { grid-template-columns: minmax(0, 1fr); } }
+.kingdom h3 { margin: 6px 0 8px; font-size: 15px; display: flex; align-items: center; gap: 6px; }
+.swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; }
+.kstats, .kres, .balance { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; margin-bottom: 6px; }
+.kres span { background: rgba(255,255,255,.06); padding: 2px 8px; border-radius: 6px; font-variant-numeric: tabular-nums; }
+.balance { justify-content: space-between; padding: 6px 10px; border-radius: 8px; background: rgba(255,255,255,.05); }
+.projects, .rivals, .chronicle { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.projects li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 8px; background: rgba(255,255,255,.04); }
+.rivals li { padding: 8px 10px; border-radius: 8px; background: rgba(255,255,255,.04); }
+.rivals li.dead { opacity: .45; }
+.rv-head { display: flex; align-items: center; gap: 6px; }
+.sbar { height: 6px; border-radius: 3px; background: rgba(255,255,255,.08); margin-top: 6px; overflow: hidden; }
+.sbar i { display: block; height: 100%; }
+.chronicle li { font-size: 13px; }
+.chronicle li.critical { color: #ffb3aa; }
+.chronicle li.important { color: #ffe7a6; }
+.hearth-box { margin-top: 10px; padding: 8px 10px; border-radius: 8px; background: rgba(232,194,74,.12); border: 1px solid rgba(232,194,74,.35); }
+.hearth-box .row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+.worn { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 8px 0; }
+.modal.skills { width: min(980px, 100%); }
+.skill-tree { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
+.branch h3 { margin: 4px 0; font-size: 15px; }
+.branch ul { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.xpbar { height: 6px; border-radius: 3px; background: rgba(255,255,255,.08); overflow: hidden; }
+.xpbar i { display: block; height: 100%; background: var(--accent); }
+.node { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; padding: 6px 8px; border-radius: 8px; background: rgba(255,255,255,.04); border: 1px solid transparent; }
+.node.owned { border-color: rgba(122,208,106,.5); background: rgba(122,208,106,.08); }
+.node.can { border-color: rgba(232,194,74,.55); }
+.node.locked { opacity: .6; }
+.missing { color: #ffb3aa; }
+.overlay.maintenance { z-index: 55; }

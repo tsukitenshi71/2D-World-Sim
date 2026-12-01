@@ -30,7 +30,8 @@ export function InventoryPanel({ client, view, me, station, onClose }: { client:
     }
     return set;
   }, [station, client.world, view.me, reg]);
-  const recipes = reg.recipes.map((r) => {
+  const era = client.state.realm?.era ?? 1;
+  const recipes = reg.recipes.filter((r) => r.minEra <= era).map((r) => {
     const have = r.inputs.every((i) => (counts.get(i.item) ?? 0) >= i.count);
     const stationOk = !r.station || nearby.has(r.station);
     return { r, have, stationOk };
@@ -64,11 +65,27 @@ export function InventoryPanel({ client, view, me, station, onClose }: { client:
                 </button>
               ))}
             </div>
-            <p className="muted small">Top row is your hotbar. Tap an item, then another slot, to move or swap it.</p>
+            <p className="muted small">Top row is your hotbar. Tap an item, then another slot, to move or swap it. Select armour and press Wear.</p>
+            <div className="worn">
+              <span className="small">Worn: <b>{me.armor ? itemName(me.armor) : 'nothing'}</b> · defense {me.defense}</span>
+              {me.armor && <button className="btn small" onClick={() => client.act({ type: 'unequip' })}>Take off</button>}
+            </div>
+            {nearby.has('hearth') && (
+              <div className="hearth-box">
+                <b>Alliance Hearth</b>
+                <div className="muted small">Give wood, stone and materials to grow the alliance before the war.</div>
+                <div className="row">
+                  <button className="btn small primary" onClick={() => client.act({ type: 'deposit' })}>Give materials</button>
+                  <button className="btn small" onClick={() => client.act({ type: 'deposit', food: true })}>Give materials + food</button>
+                </div>
+              </div>
+            )}
             {selDef && (
               <div className="item-info">
                 <b>{selDef.name}</b> <span className={`rarity r-${selDef.rarity}`}>{selDef.rarity}</span>
                 <div className="muted small">{selDef.description || selDef.category}</div>
+                {selDef.weapon && <div className="small">Weapon · {selDef.weapon.damage} damage · {selDef.weapon.speed} hits/s · reach {selDef.weapon.reach}</div>}
+                {selDef.armor && <div className="small">Armour · defense {selDef.armor.defense}{selDef.armor.warmth ? ` · warmth ${selDef.armor.warmth}` : ''} <button className="btn small" onClick={() => client.act({ type: 'equip', slot: me.selected })}>Wear</button></div>}
                 {selDef.tool && <div className="small">Tier {selDef.tool.tier} {selDef.tool.type} · power {selDef.tool.power} · {selDef.tool.speed} swings/s</div>}
                 {selDef.food && <div className="small">Restores {selDef.food.hunger} hunger, {selDef.food.health} health <button className="btn small" onClick={() => client.act({ type: 'eat' })}>Eat</button></div>}
               </div>

@@ -31,6 +31,7 @@ export function generateWorld(params: WorldGenParams, reg: ContentRegistry, onPr
   // ---------------------------------------------------------- surface terrain
   onProgress?.('surface');
   const nE = new Simplex2(`${seed}:elev`);
+  const era = params.era ?? 1;
   const nT = new Simplex2(`${seed}:temp`);
   const nM = new Simplex2(`${seed}:moist`);
   const elev = new Float32Array(LS);
@@ -43,14 +44,24 @@ export function generateWorld(params: WorldGenParams, reg: ContentRegistry, onPr
       const edge = Math.max(Math.abs(fx), Math.abs(fy)) ** 6;
       let e = nE.fbm(u * 3.2, v * 3.2, 6) * 0.75 + nE.fbm(u * 9 + 40, v * 9, 3) * 0.2;
       e += Math.max(0, nE.ridged(u * 2.4 + 9, v * 2.4, 5) - 0.55) * 1.4; // mountain chains
+      if (era <= 2) {
+        // prehistoric Earth: one supercontinent (era 1) or Pangaea tearing apart (era 2), ringed by the world ocean
+        e = e * 0.22 + (continentMask(fx, fy, era, nE) - 0.5) * 2.4;
+      }
       e -= edge * 1.2; // ocean ring at the map edge
       elev[y * W + x] = e;
     }
   }
   const sorted = Float32Array.from(elev.filter((_, i) => i % 7 === 0)).sort();
   const q = (f: number) => sorted[Math.min(sorted.length - 1, Math.max(0, Math.floor(f * sorted.length)))]!;
-  const waterE = q(params.waterLevel);
-  const mountainE = q(1 - params.mountains);
+  // Pangaea's world ocean (Panthalassa) covers far more of the map than later eras' seas
+  // prehistoric eras: the coast follows the continent mask (the world ocean covers most of the map)
+  const waterE = era <= 2 ? 0 : q(params.waterLevel);
+  let mountainE = q(1 - params.mountains);
+  if (era <= 2) {
+    const land = sorted.filter((e) => e >= waterE);
+    mountainE = land[Math.min(land.length - 1, Math.floor((1 - params.mountains * 0.7) * land.length))] ?? mountainE;
+  }
 
   const isWater = new Uint8Array(LS);
   for (let i = 0; i < LS; i++) if (elev[i]! < waterE) isWater[i] = 1;
@@ -172,7 +183,7 @@ export function generateWorld(params: WorldGenParams, reg: ContentRegistry, onPr
         continue;
       }
       const bdef = biomes[bk]!;
-      world.floor[i] = dist[i]! <= 2 && bdef.floor !== 'snow' && elev[i]! < waterE + 0.05 ? shore : F(bdef.floor);
+      world.floor[i] = dist[i]! <= 2 && bdef.floor !== 'snow' && elev[i]! < waterE + 0.05 ? shore : F(bdef.eraFloors?.find((f) => f.era === era)?.floor ?? bdef.floor);
     }
   }
 
@@ -189,6 +200,7 @@ export function generateWorld(params: WorldGenParams, reg: ContentRegistry, onPr
       const r = (hash3(x, y, 77) & 0xffff) / 0xffff;
       let acc = 0;
       for (const ft of bdef.features) {
+        if (ft.eras && !ft.eras.includes(era)) continue;
         acc += ft.chance;
         if (r < acc) {
           const b = B(ft.block);
@@ -328,4 +340,32 @@ export function carveLanding(world: TileWorld, x: number, y: number, z: number, 
     world.liquidType[i] = 0;
   }
   world.block[world.idx(x, y, z)] = stairsUp;
+}
+
+const smooth = (a: number, b: number, x: number): number => {
+  const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+
+/**
+ * Land mask (0 ocean .. 1 inland) for prehistoric eras in map space (-1..1).
+ * Era 1: Pangaea, a single C-shaped supercontinent wrapped around the Tethys Sea, which cuts in from the east.
+ * Era 2: the same landmass tearing apart: the Atlantic rift opens north–south and the Tethys pushes through to the west.
+ */
+export function continentMask(fx: number, fy: number, era: number, n: Simplex2): number {
+  const wx = fx + n.fbm(fx * 1.6 + 17, fy * 1.6 - 4, 4) * 0.22;
+  const wy = fy + n.fbm(fx * 1.6 - 31, fy * 1.6 + 9, 4) * 0.22;
+  // an off-centre, slightly tilted landmass stretching from pole to pole
+  const r = Math.hypot((wx + 0.08) * 1.15, wy * 0.82);
+  let m = smooth(0.86, 0.56, r);
+  const ang = Math.atan2(wy + 0.05, wx + 0.05);
+  // Tethys Sea: a wide wedge of ocean cutting deep into the east coast
+  const wedge = smooth(0.55, 0.18, Math.abs(ang)) * smooth(era === 1 ? 0.12 : -0.2, era === 1 ? 0.36 : 0.0, r);
+  m -= wedge * 1.4;
+  if (era >= 2) {
+    // the young Atlantic: a winding rift splitting the west from the rest
+    const riftX = -0.2 + Math.sin(wy * 2.4 + 1) * 0.1;
+    m -= smooth(0.1, 0.03, Math.abs(wx - riftX)) * 1.4;
+  }
+  return Math.max(0, Math.min(1, m));
 }

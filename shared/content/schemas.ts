@@ -18,7 +18,7 @@ export const RARITIES = ['common', 'uncommon', 'rare', 'epic', 'legendary'] as c
 /** Painter styles for blocks (things standing on a tile). */
 export const BLOCK_STYLES = [
   'rock', 'ore', 'crystal', 'boulder', 'tree', 'bush', 'cactus', 'plant', 'flower', 'mushroom', 'wall', 'fence',
-  'torch', 'workbench', 'furnace', 'chest', 'stairs_down', 'stairs_up', 'bedrock', 'glass', 'door',
+  'torch', 'workbench', 'furnace', 'chest', 'stairs_down', 'stairs_up', 'bedrock', 'glass', 'door', 'horsetail', 'fern',
 ] as const;
 /** Painter styles for floors (the ground layer). */
 export const FLOOR_STYLES = [
@@ -161,12 +161,14 @@ export const SurfaceBiomeSchema = z.object({
   id,
   name: z.string().min(1).max(48),
   floor: id,
+  /** Ground used instead of `floor` in particular eras (e.g. fern moss before grasses evolved). */
+  eraFloors: z.array(z.object({ era: z.number().int().min(1).max(20), floor: id })).optional(),
   /** Climate window this biome claims (0..1 temperature and moisture). */
   temperature: range,
   moisture: range,
   priority: z.number().int().min(0).max(1000).default(0),
   /** Block objects scattered on the biome with a per-tile chance (trees, bushes, boulders, plants). */
-  features: z.array(z.object({ block: id, chance: unit })).default([]),
+  features: z.array(z.object({ block: id, chance: unit, eras: z.array(z.number().int().min(1).max(20)).optional() })).default([]),
   sky: hexColor.optional(),
 });
 export type SurfaceBiomeDef = z.infer<typeof SurfaceBiomeSchema>;

@@ -114,6 +114,8 @@ export class CreatureSystem {
   private eligibleEra = -1;
   private bossRespawn: { sp: string; atDay: number }[] = [];
   bossesPlaced = false;
+  /** the world spawn / Alliance Hearth: bosses keep away, hunters don't spawn right next to it */
+  safe: { x: number; y: number } | null = null;
   /** set by the owner every world tick */
   era = 1;
   timeOfDay = 0.3;
@@ -241,6 +243,7 @@ export class CreatureSystem {
     }
     const s = this.reg.species[pick]!;
     if (!this.canStand(s, x + 0.5, y + 0.5, z)) return;
+    if (this.safe && z === 0 && temperOf(s) === 'aggressive' && Math.hypot(x - this.safe.x, y - this.safe.y) < 22) return;
     const n = this.rng.int(s.group[0], s.group[1]);
     const group = n > 1 ? this.nextGroup++ : 0;
     for (let k = 0; k < n; k++) {
@@ -274,6 +277,7 @@ export class CreatureSystem {
       if (z === 0 && (!biome || !s.habitats.includes(biome))) continue;
       if (!this.canStand(s, x + 0.5, y + 0.5, z)) continue;
       if (s.nearWater && !this.nearWater(x, y, z, 4)) continue;
+      if (this.safe && attempt < 3500 && Math.hypot(x - this.safe.x, y - this.safe.y) < Math.min(45, w.width * 0.25)) continue;
       this.spawn(k, x + 0.5, y + 0.5, z, { stage: 0 });
       return true;
     }

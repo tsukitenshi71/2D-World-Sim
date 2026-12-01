@@ -22,7 +22,8 @@ Each milestone ships a launchable build, green tests/playtest and an updated PRO
 
 ## Core loop decisions (from the player, Dec 2026)
 
-- **Time:** 1 in-game day = 15 real minutes.
+- **Time:** 1 in-game day = 15 real minutes; 1 year = 365 days (4 seasons), so the 7-year cycle lasts about 27 real days. Each era
+  therefore needs enough creatures, plants, events and goals to stay interesting for a month of play.
 - **Rivals:** besides animals and monsters, 4 AI rivals are born into the world like the player (conventional game AI only).
 - **The 7-year war:** every 7 in-game years all 4 rivals attack the players and everyone else to take over the world.
   - Rivals win → the world is destroyed and resets to the first era.

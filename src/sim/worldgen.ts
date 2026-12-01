@@ -151,10 +151,10 @@ export function generateWorld(o: GenOptions): World {
     else if (h < sea) b = 'ocean';
     else if (h <= sea + 1 && nearOcean(hInt, W, D, x, y, sea, 3)) b = 'beach';
     else if (h > sea + 25) b = t < -0.3 ? 'snow' : 'mountain';
-    else if (t < -0.42 && h > sea + 6) b = 'snow';
+    else if (t < -0.5 && h > sea + 6) b = 'snow';
     else if (t > 0.3 && m < -0.18) b = 'desert';
     else if (m > 0.3 && h < sea + 5) b = 'wetland';
-    else if (t > -0.1 && m > -0.12) b = 'jungle';
+    else if (t > -0.02 && m > -0.12) b = 'jungle';
     else if (m > 0.05) b = 'forest';
     else b = 'grassland';
     if (riverCols[i] && b !== 'ocean') b = 'river';

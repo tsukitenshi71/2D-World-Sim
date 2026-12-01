@@ -83,7 +83,7 @@ export class Realm {
     for (const civ of this.civs) {
       const n = civ.id === 0 ? 5 : 8;
       for (let k = 0; k < n; k++) this.birth(g, civ, null, null, 16 + this.rng.int(25));
-      this.buildAt(g, civ, 'campfire', 0, 0);
+      this.buildAt(g, civ, 'campfire', 2, 1);
       this.buildAt(g, civ, 'totem', 0, -2);
       if (civ.id !== 0) { this.buildAt(g, civ, 'hut', 3, 2); this.buildAt(g, civ, 'banner', -2, 1); }
       this.history.record(g, 'founding', `The ${civ.name} made their first fire.`, { x: civ.home[0], y: civ.home[1] });

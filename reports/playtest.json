@@ -1,0 +1,76 @@
+{
+ "when": "2026-12-01T17:28:02.068Z",
+ "results": [
+  {
+   "name": "keyboard movement",
+   "ok": true,
+   "info": "[[55.5,90.5],[57.19705627484767,88.80294372515233]]"
+  },
+  {
+   "name": "chop tree gives wood",
+   "ok": true,
+   "info": "{\"ok\":true,\"before\":0,\"after\":8}"
+  },
+  {
+   "name": "dig block",
+   "ok": true,
+   "info": "{\"removed\":true,\"placedBack\":true,\"slot\":9,\"drop\":\"dirt\"}"
+  },
+  {
+   "name": "place block",
+   "ok": true,
+   "info": "{\"removed\":true,\"placedBack\":true,\"slot\":9,\"drop\":\"dirt\"}"
+  },
+  {
+   "name": "craft sticks",
+   "ok": true,
+   "info": "{\"sticks\":2,\"bench\":1}"
+  },
+  {
+   "name": "craft workbench",
+   "ok": true,
+   "info": "{\"sticks\":2,\"bench\":1}"
+  },
+  {
+   "name": "workbench station crafting",
+   "ok": true,
+   "info": "{\"near\":true,\"shovel\":1}"
+  },
+  {
+   "name": "eating restores hunger",
+   "ok": true,
+   "info": "58"
+  },
+  {
+   "name": "taming by feeding",
+   "ok": true,
+   "info": "{\"tamed\":true,\"name\":\"Kestrel\",\"trust\":3}"
+  },
+  {
+   "name": "melee combat kills a raptor",
+   "ok": true,
+   "info": "{\"dead\":true,\"hp\":0,\"hunting\":22}"
+  },
+  {
+   "name": "skills window",
+   "ok": true,
+   "info": ""
+  },
+  {
+   "name": "save and load",
+   "ok": true,
+   "info": "{\"ok\":true,\"wood\":true,\"creatures\":157,\"npcs\":37}"
+  },
+  {
+   "name": "frame rate (software GPU)",
+   "ok": true,
+   "info": "{\"blocks\":1775,\"decor\":645,\"sprites\":163,\"ms\":19.700000000186265,\"fps\":39,\"creatures\":158,\"mode\":\"adventure\",\"day\":\"1.55\"}"
+  },
+  {
+   "name": "no page errors",
+   "ok": true,
+   "info": ""
+  }
+ ],
+ "errors": []
+}

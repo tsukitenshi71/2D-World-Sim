@@ -34,7 +34,7 @@ export function spawnCreature(g: Game, sp: Species, x: number, y: number, z: num
 }
 
 /** Spawn a group of a species (or a habitat-weighted random one) somewhere 16..34 tiles away from (x,y). */
-export function spawnAround(g: Game, sid: string | null, x: number, y: number, z: number, here: boolean): Creature | null {
+export function spawnAround(g: Game, sid: string | null, x: number, y: number, z: number, here: boolean, group = false): Creature | null {
   const w = g.world;
   const alive = g.creatures.filter((c) => c.hp > 0 && !c.tamedBy).length;
   if (!here && alive >= g.cfg.maxCreatures) return null;
@@ -60,20 +60,29 @@ export function spawnAround(g: Game, sid: string | null, x: number, y: number, z
       }
     }
     if (!sp) return null;
-    const n = here ? 1 : sp.groupSize[0] + g.rng.int(sp.groupSize[1] - sp.groupSize[0] + 1);
+    if (!sid && sp.temper === 'aggressive' && Math.hypot(cx - g.world.meta.spawn[0], cy - g.world.meta.spawn[1]) < 28) continue; // camp safety
+    const n = here && !group ? 1 : sp.groupSize[0] + g.rng.int(sp.groupSize[1] - sp.groupSize[0] + 1);
     const herd = g.nextId;
     let first: Creature | null = null;
     for (let i = 0; i < n; i++) {
       const ox = cx + 0.5 + (i % 3) * 0.9 - 0.9, oy = cy + 0.5 + Math.floor(i / 3) * 0.9;
       if (!w.inside(Math.floor(ox), Math.floor(oy))) continue;
       const oz = w.groundAt(Math.floor(ox), Math.floor(oy)) + 1;
-      const c = spawnCreature(g, sp, ox, oy, oz, here ? false : g.rng.chance(0.85));
+      const c = spawnCreature(g, sp, ox, oy, oz, here && !group ? false : g.rng.chance(0.85));
       c.herd = herd; c.leader = i === 0;
       first = first ?? c;
     }
     return first;
   }
   return null;
+}
+
+/** Seed the ecosystem around a point (world creation / after a reset). */
+export function populate(g: Game, x: number, y: number, groups = 18) {
+  for (let i = 0; i < groups; i++) {
+    const a = g.rng.next() * Math.PI * 2, d = 9 + g.rng.next() * 45;
+    spawnAround(g, null, x + Math.cos(a) * d, y + Math.sin(a) * d, 0, true, true);
+  }
 }
 
 export function spawnBosses(g: Game) {

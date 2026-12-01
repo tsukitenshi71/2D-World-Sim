@@ -361,7 +361,12 @@ export class Game {
     if (!w.inside(x, y) || z < 1 || z >= w.H - 1) return;
     const cur = w.get(x, y, z);
     if (cur !== AIR && !BLOCKS[cur].liquid) return;
-    if (w.decorAt(x, y, z)) return;
+    const existing = w.decorAt(x, y, z);
+    if (existing) {
+      const ed = DECOR[existing];
+      if (ed.solid || ed.tall || ed.tags || ed.crop || ed.station || ed.storage) return;
+      w.setDecor(x, y, z, 0); // build over grass, ferns, flowers, pebbles
+    }
     if (this.t - p.lastAct < 0.15) return;
     if (def.places.block) {
       // don't build inside creatures or players

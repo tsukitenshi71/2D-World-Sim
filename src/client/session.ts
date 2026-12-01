@@ -3,7 +3,7 @@
 import { Game, type Intent, DEFAULT_CONFIG, type GameConfig } from '../sim/game.ts';
 import { generateWorld, type GenOptions } from '../sim/worldgen.ts';
 import { Realm, flushLater } from '../sim/realm.ts';
-import { spawnBosses } from '../sim/creatures.ts';
+import { spawnBosses, populate } from '../sim/creatures.ts';
 import { serializeGame, deserializeGame } from '../sim/save.ts';
 import { Progression } from '../sim/progression.ts';
 import { speciesById } from '../sim/species.ts';
@@ -32,7 +32,7 @@ export class LocalSession implements Session {
   static create(o: NewWorldOpts): LocalSession {
     const w = generateWorld({ seed: o.seed, size: o.size, ...o.gen });
     const g = new Game(w, { ...DEFAULT_CONFIG, ...o.cfg });
-    g.realm = new Realm(o.seed); g.realm.found(g); spawnBosses(g);
+    g.realm = new Realm(o.seed); g.realm.found(g); spawnBosses(g); populate(g, w.meta.spawn[0], w.meta.spawn[1]);
     g.addPlayer('local', o.playerName || 'Survivor', o.look);
     const s = new LocalSession(g, 'slot-' + Date.now().toString(36), o.name);
     return s;
@@ -69,7 +69,7 @@ export class LocalSession implements Session {
       const [x, y, z] = w.meta.spawn; p.x = x + 0.5; p.y = y + 0.5; p.z = z; p.spawn = [p.x, p.y, z];
       for (const [it, n] of [['stone_axe', 1], ['stone_pick', 1], ['flint_spear', 1], ['torch', 6], ['berries', 6], ['campfire', 1], ['seed_grain', 4], ['water_skin', 1]] as [string, number][]) { const k = p.inv.findIndex((s) => !s); if (k >= 0) p.inv[k] = { id: it, n }; }
     }
-    g.realm!.rebirth(g); spawnBosses(g);
+    g.realm!.rebirth(g); spawnBosses(g); populate(g, w.meta.spawn[0], w.meta.spawn[1]);
     void speciesById;
   }
   async save() {
@@ -86,17 +86,17 @@ export class LocalSession implements Session {
 // ------------------------------------------------------------------ remote (host-authoritative)
 export class RemoteSession implements Session {
   kind = 'remote' as const; game!: Game; me = ''; ready = false; ws: WebSocket; private msgs = 0; private st = 'connecting…';
-  constructor(url: string, name: string, invite: string, token: string) {
+  constructor(url: string, name: string, invite: string, token: string, viewer = false) {
     this.ws = new WebSocket(url);
     this.ws.binaryType = 'arraybuffer';
-    this.ws.onopen = () => { this.st = 'joining…'; this.ws.send(JSON.stringify({ t: 'hello', name, invite, token })); };
+    this.ws.onopen = () => { this.st = 'joining…'; this.ws.send(JSON.stringify({ t: 'hello', name, invite, token, viewer })); };
     this.ws.onclose = () => { this.st = 'disconnected — reconnecting'; setTimeout(() => location.reload(), 4000); };
     let pendingWorld: Uint8Array | null = null;
     this.ws.onmessage = (ev) => {
       this.msgs++;
       if (ev.data instanceof ArrayBuffer) { pendingWorld = new Uint8Array(ev.data); return; }
       const m = JSON.parse(ev.data as string);
-      if (m.t === 'welcome' && pendingWorld) { this.game = deserializeGame(pendingWorld, m.state); this.me = m.you; localStorage.setItem('ss-token', m.token); this.ready = true; this.st = `Online — ${m.server}`; }
+      if (m.t === 'welcome' && pendingWorld) { this.game = deserializeGame(pendingWorld, m.state); this.me = m.you; if (m.token) localStorage.setItem('ss-token', m.token); this.ready = true; this.st = `Online — ${m.server}`; }
       else if (m.t === 'snap' && this.ready) applySnapshot(this.game, m, this.me);
       else if (m.t === 'denied') { this.st = 'Denied: ' + m.reason; }
     };
@@ -135,7 +135,12 @@ function applySnapshot(g: Game, m: Snap, me: string) {
     for (const [z, v] of dec) g.world.decor.set(base + z, v);
     g.world.recalcTop(x, y);
   }
-  if (m.realm && g.realm) Object.assign(g.realm, m.realm);
+  if (m.realm && g.realm) {
+    const { npcs, bodies, ...rest } = m.realm;
+    Object.assign(g.realm, rest);
+    if (npcs) g.realm.npcs = npcs;
+    if (bodies) { const map = new Map(bodies as [number, unknown][]); for (const n of g.realm.npcs) n.body = (map.get(n.id) as typeof n.body) ?? null; }
+  }
   g.fx.push(...m.fx);
   if (m.events?.length) g.events.push(...m.events);
 }

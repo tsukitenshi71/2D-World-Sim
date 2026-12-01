@@ -19,3 +19,22 @@ Each milestone ships a launchable build, green tests/playtest and an updated PRO
    editors for all content, behaviour-tree & utility editors with a test sandbox, content-pack import/export.
 7. **Multiplayer & polish** — LAN and private remote hosting UI, accounts/permissions per mode, PvP options, multiplayer bosses,
    performance work on measured hardware, more content, Claude Workshop integration.
+
+## Core loop decisions (from the player, Dec 2026)
+
+- **Time:** 1 in-game day = 15 real minutes.
+- **Rivals:** besides animals and monsters, 4 AI rivals are born into the world like the player (conventional game AI only).
+- **The 7-year war:** every 7 in-game years all 4 rivals attack the players and everyone else to take over the world.
+  - Rivals win → the world is destroyed and resets to the first era.
+  - Players win → the world advances to the next era / civilisation level.
+- **Eras follow real Earth history, in order.** Each era sets the map shape and which creatures exist:
+  1. **Age of Dinosaurs on Pangaea** — one supercontinent ringed by ocean; dinosaurs, early crocodilians, fish, shore life.
+  2. **Continents split** — Pangaea breaks into drifting landmasses; later dinosaurs, then their extinction.
+  3. **Ice Age** — near-modern continents with land bridges and ice sheets; mammoths, mastodons, sabre-tooth cats, dire wolves,
+     giant sloths, bison, early horses.
+  4. **First farming and villages** — modern animals and domesticated livestock; later eras continue through civilisation levels.
+- **Art bar:** detailed pixel art "worth paying for"; nothing ships until it meets that bar. Players vet creatures with the
+  swipe deck (artifact "Animal Draft"); characters are redesigned after animals.
+- **Art sources under evaluation:** dinosaurs and Ice Age megafauna from the Cataclysm: DDA community tilesets
+  (MShockXotto+, UltimateCataclysm; CC BY-SA 3.0), animals from Stendhal (CC BY / CC BY-SA / GPL, per-file credits),
+  characters from the LPC generator (CC BY-SA 3.0 / GPL 3). Every shipped asset gets a CREDITS entry.

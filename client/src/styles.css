@@ -322,3 +322,9 @@ input[type='checkbox'] { accent-color: var(--accent); }
   .game .topbar { flex-wrap: wrap; }
   .game .topbar .speed { order: 3; width: 100%; }
 }
+
+@media (max-width: 720px) {
+  .game .stats-hud { top: 136px; }
+  .game .minimap-wrap { top: 136px; }
+  .game .feed { top: 222px; }
+}

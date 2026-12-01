@@ -291,7 +291,7 @@ export class GameView {
       }
     }
     ground.position.set(cx * CHUNK * T, cy * CHUNK * T);
-    ground.cacheAsTexture(true);
+    ground.cacheAsTexture({ scaleMode: 'nearest', resolution: 1 });
     this.groundLayer.addChild(ground);
     for (const s of objects) this.objectLayer.addChild(s);
     return { ground, objects, stale: false, lastUsed: performance.now() };

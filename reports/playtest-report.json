@@ -1,16 +1,16 @@
 {
-  "startedAt": "2026-12-01T01:58:04.425Z",
+  "startedAt": "2026-12-01T02:01:44.719Z",
   "checks": {
     "game.worldLoaded": {
       "pass": true,
-      "detail": "256x256x4, 16 chunks"
+      "detail": "256x256x4, 12 chunks"
     },
     "game.cameraFinite": {
       "pass": true
     },
     "game.chunksRendered": {
       "pass": true,
-      "detail": "16 chunks, 6309 sprites"
+      "detail": "12 chunks, 4251 sprites"
     },
     "game.fpsHealthy": {
       "pass": true,
@@ -24,17 +24,17 @@
     },
     "game.walk": {
       "pass": true,
-      "detail": "moved 4.04 tiles"
+      "detail": "moved 2.16 tiles"
     },
     "game.predictionMatchesServer": {
       "pass": true,
-      "detail": "0.019 tiles apart"
+      "detail": "0.016 tiles apart"
     },
     "game.placeBlock": {
       "pass": true,
       "detail": {
-        "x": 133,
-        "y": 128,
+        "x": 118,
+        "y": 123,
         "ok": true
       }
     },
@@ -107,9 +107,9 @@
     "pt-widget.png",
     "pt-mobile.png"
   ],
-  "finishedAt": "2026-12-01T01:58:46.667Z",
+  "finishedAt": "2026-12-01T02:02:25.362Z",
   "serverLogTail": [
-    "AI World Simulator host 0.1.0 listening on http://127.0.0.1:4355 (data: /tmp/aiworld-playtest-NaVmdx)",
+    "AI World Simulator host 0.1.0 listening on http://127.0.0.1:4445 (data: /tmp/aiworld-playtest-lscFPJ)",
     "Shutting down (terminated)…",
     ""
   ]

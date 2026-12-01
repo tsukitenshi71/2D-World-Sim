@@ -22,5 +22,5 @@
 | Pages | Fullscreen game, live widget, analytics dashboard, Content Studio | 🟡 |
 | Audio | Synth sfx, ambience, adaptive music | 🟡 |
 | Eras | Dinosaur complete; Stone/Bronze techs; 4–11 planned | ⬜ |
-| Active abilities | Node data only | ⬜ |
+| Active abilities | 20 actives (war cry, taunt, flurry, whistle, volley, camouflage, bloom, feast, breach, flash pot, sharpen, remedy, firepot, dowsing, treaty, tithe…) on V/X with cooldowns | ✅ |
 | Multi-room dungeons | single sealed cavern | ⬜ |

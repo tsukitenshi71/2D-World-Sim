@@ -470,6 +470,7 @@ const HELP = `<div class="cols"><div class="card"><h3>Controls</h3>
 <div><kbd>Left mouse</kbd> mine / chop / attack (hold) · <kbd>Right mouse</kbd> place, use, eat, feed, talk</div>
 <div><kbd>1-0 - =</kbd> or wheel+Ctrl: hotbar · <kbd>F</kbd> interact (drink, talk, beds, altars, gates)</div>
 <div><kbd>E</kbd> inventory & crafting · <kbd>K</kbd> skills · <kbd>C</kbd> civilization · <kbd>B</kbd> creatures · <kbd>J</kbd> chronicle · <kbd>M</kbd> map</div>
+<div><kbd>V</kbd> <kbd>X</kbd> use your first / second active specialization ability · <kbd>G</kbd> low-effects mode</div>
 <div><kbd>T</kbd> feed/tame the creature under the cursor · <kbd>R</kbd> ride / dismount · <kbd>Right mouse hold</kbd> with a shield: block</div>
 <div><kbd>Tab</kbd> switch mode (Adventure / Civilization / Spectator / God in sandbox worlds) · <kbd>Mouse wheel</kbd> zoom</div></div>
 <div class="card"><h3>The cycle</h3><p>Humanity and four AI clans start in the Dinosaur Era. Every seven years the <b>Great War</b> begins and every clan marches.

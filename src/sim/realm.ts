@@ -114,6 +114,9 @@ export class Realm {
       if (BLOCKS[w.get(x, y, top)].liquid) continue;
       const d = w.decorAt(x, y, top + 1);
       if (d && (DECOR[d].tall || DECOR[d].solid) && !DECOR[d].tags) { w.setDecor(x, y, top + 1, 0); civ.stock.wood = (civ.stock.wood ?? 0) + 3; }
+      // trampled earth around the fire, fading out at the edge
+      const dd = Math.hypot(dx, dy);
+      if (dd < 3.2 || (dd < 5 && this.rng.chance(0.45))) { const tz = w.surface(x, y); const tb = BLOCKS[w.get(x, y, tz)]; if (tb.edge || tb.name === 'dirt') { w.set(x, y, tz, bid('path')); const pd = w.decorAt(x, y, tz + 1); if (pd && !DECOR[pd].tags) w.setDecor(x, y, tz + 1, 0); } }
       // level single-block bumps and dips near the centre
       if (dx * dx + dy * dy <= (r - 3) * (r - 3)) {
         if (top === hz) { const b = w.get(x, y, top - 1); w.set(x, y, top, 0); w.set(x, y, top - 1, b); w.setDecor(x, y, top + 1, 0); }

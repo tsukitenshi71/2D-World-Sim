@@ -5,7 +5,7 @@ import { BLOCKS, DECOR, ITEMS, RECIPES, AIR, bid, did, decorByName, item, blockB
 import { makeInv, add, remove, count, has, HOTBAR, type Stack, type Slots } from './inventory.ts';
 import { Rng } from './rng.ts';
 import { stepCreatures, spawnAround, type Creature } from './creatures.ts';
-import { Progression, type SkillId } from './progression.ts';
+import { Progression, nodeById, type SkillId } from './progression.ts';
 import type { Realm } from './realm.ts';
 
 export interface GameConfig {
@@ -54,6 +54,7 @@ export type Intent =
   | { t: 'command'; target: number; cmd: 'follow' | 'stay' | 'guard' | 'work' | 'release' }
   | { t: 'learn'; skill: string }
   | { t: 'give'; civ: number; item: string; n: number }          // contribute to civilisation stockpile
+  | { t: 'ability'; id: string; face?: number }
   | { t: 'chat'; text: string };
 
 const EQUIP_SLOTS = ['head', 'body', 'legs', 'shield', 'trinket'] as const;
@@ -150,6 +151,7 @@ export class Game {
       case 'command': this.command(p, it.target, it.cmd); break;
       case 'learn': p.prog.learn(it.skill); break;
       case 'give': if (this.realm && remove(p.inv, it.item, Math.max(1, it.n | 0))) this.realm.contribute(this, p, it.item, Math.max(1, it.n | 0)); break;
+      case 'ability': this.ability(p, String(it.id), typeof it.face === 'number' ? it.face : p.face); break;
       case 'chat': this.log('chat', `${p.name}: ${String(it.text).slice(0, 200)}`, { who: p.name }); break;
     }
   }
@@ -300,6 +302,7 @@ export class Game {
     p.mine.dmg += pw;
     this.fx.push({ kind: 'dig', x, y, z, t: this.t, data: b.map });
     this.wearTool(p);
+    if (p.buffs.breach) { p.mine.dmg = 1e9; delete p.buffs.breach; }
     if (p.mine.dmg >= b.hardness * 2.2) {
       p.mine = null;
       w.set(x, y, z, AIR);
@@ -506,7 +509,7 @@ export class Game {
       this.projectiles.push({ id: this.nextId++, owner: p.id, x: p.x, y: p.y, z: p.z + 1.1, vx: Math.cos(face) * sp, vy: Math.sin(face) * sp, vz: 1.2, dmg: wpn.dmg * (1 + p.prog.bonus('ranged')), life: wpn.reach / sp * 1.4, kind: ammo });
       return;
     }
-    let dmg = wpn.dmg * (1 + p.prog.bonus('melee'));
+    let dmg = wpn.dmg * (1 + p.prog.bonus('melee')) * (p.buffs.war_cry ? 1.3 : 1) * (p.buffs.sharpen ? 1.3 : 1);
     const crit = this.rng.chance(0.08 + p.prog.bonus('crit'));
     if (crit) dmg *= 1.8;
     const sweep = wpn.special === 'sweep';
@@ -524,6 +527,42 @@ export class Game {
     if (this.realm) hits += this.realm.hitNpcs(this, p, face, wpn.reach, dmg);
     if (hits) { this.wearTool(p); if (wpn.special === 'lifesteal') p.hp = Math.min(p.maxHp, p.hp + dmg * 0.15); }
     this.fx.push({ kind: 'swing', x: p.x, y: p.y, z: p.z, t: this.t, data: { face, hit: hits > 0, crit } });
+  }
+
+  /** Specialization actives: real mechanics with cooldowns (seconds). */
+  ability(p: Player, id: string, face: number) {
+    const node = nodeById.get(id);
+    if (!node?.active || !p.prog.learned.includes(id)) return;
+    const cdKey = 'cd_' + id;
+    if ((p.buffs[cdKey] ?? 0) > this.t) { this.toast(p, `${node.name.replace(' (active)', '')} recharging (${Math.ceil(p.buffs[cdKey] - this.t)}s)`); return; }
+    const near = (r: number) => this.creatures.filter((c) => c.hp > 0 && Math.hypot(c.x - p.x, c.y - p.y) < r);
+    let cd = 30;
+    switch (id) {
+      case 'war_cry': for (const c of near(9)) if (!c.tamedBy && !c.sp.boss) { c.state = 'flee'; c.goal = [c.x + (c.x - p.x) * 3, c.y + (c.y - p.y) * 3]; c.think = 3; } p.buffs.war_cry = this.t + 12; this.fx.push({ kind: 'roar', x: p.x, y: p.y, z: p.z, t: this.t }); cd = 40; break;
+      case 'taunt': for (const c of near(10)) if (!c.tamedBy) { c.state = 'attack'; c.target = p.id; c.think = 4; } p.buffs.guarded = this.t + 8; cd = 25; break;
+      case 'flurry': for (let i = 0; i < 3; i++) { p.lastAct = -1; p.stamina = Math.max(p.stamina, 3); this.attack(p, face); } cd = 12; break;
+      case 'whistle': for (const c of this.creatures) if (c.tamedBy === p.id && c.hp > 0) { c.x = p.x + (this.rng.next() - 0.5) * 2; c.y = p.y + (this.rng.next() - 0.5) * 2; c.z = p.z; c.order = 'follow'; } cd = 20; break;
+      case 'volley': for (const da of [-0.2, 0, 0.2]) { p.lastAct = -1; p.stamina = Math.max(p.stamina, 3); this.attack(p, face + da); } cd = 15; break;
+      case 'camouflage': p.buffs.camo = this.t + 20; cd = 45; break;
+      case 'bloom': { const w = this.world; for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) for (let dz = -1; dz <= 2; dz++) { const x = Math.floor(p.x) + dx, y = Math.floor(p.y) + dy, z = Math.floor(p.z) + dz; const d = w.decorAt(x, y, z); if (d && DECOR[d].crop && DECOR[d].growth) { w.setDecor(x, y, z, did(DECOR[d].growth!.next)); this.fx.push({ kind: 'leaf', x, y, z, t: this.t }); } } cd = 120; break; }
+      case 'feast': for (const o of this.players.values()) if (Math.hypot(o.x - p.x, o.y - p.y) < 8) { o.buffs.well_fed = this.t + 300; o.hp = Math.min(o.maxHp, o.hp + 20); o.hunger = Math.min(100, o.hunger + 30); } cd = 180; break;
+      case 'breach': p.buffs.breach = this.t + 10; cd = 30; break;
+      case 'gadget': for (const c of near(4)) { c.stun = 2.5; this.fx.push({ kind: 'block', x: c.x, y: c.y, z: c.z + 1, t: this.t }); } cd = 25; break;
+      case 'sharpen': p.buffs.sharpen = this.t + 60; cd = 90; break;
+      case 'mend': case 'remedy': case 'revive': for (const o of this.players.values()) if (Math.hypot(o.x - p.x, o.y - p.y) < 5 && o.hp > 0) o.hp = Math.min(o.maxHp, o.hp + (id === 'revive' ? 60 : 30)); for (const c of this.creatures) if (c.tamedBy && Math.hypot(c.x - p.x, c.y - p.y) < 5) { c.bleed = 0; c.hp = Math.min(c.maxHp, c.hp + 30); } cd = id === 'revive' ? 90 : 30; break;
+      case 'firepot': for (const c of near(5)) { let da = Math.atan2(c.y - p.y, c.x - p.x) - face; da = Math.atan2(Math.sin(da), Math.cos(da)); if (Math.abs(da) < 0.8 && !c.tamedBy) this.damageCreature(c, 25, p, 1, 'bleed'); } this.fx.push({ kind: 'break', x: p.x + Math.cos(face) * 2, y: p.y + Math.sin(face) * 2, z: p.z, t: this.t, data: '#ff7a20' }); cd = 20; break;
+      case 'shelter': p.buffs.shelter = this.t + 180; p.warmth = 100; cd = 120; break;
+      case 'dowsing': { const w = this.world; const found: Record<string, number> = {}; for (let dz = -8; dz <= 2; dz++) for (let dy = -6; dy <= 6; dy++) for (let dx = -6; dx <= 6; dx++) { const b = BLOCKS[w.get(Math.floor(p.x) + dx, Math.floor(p.y) + dy, Math.floor(p.z) + dz)]; if (b.name.startsWith('ore_')) found[b.label] = (found[b.label] ?? 0) + 1; } this.toast(p, Object.keys(found).length ? 'You sense: ' + Object.entries(found).map(([k, v]) => `${k} ×${v}`).join(', ') : 'No ore nearby.'); cd = 20; break; }
+      case 'formation': if (this.realm) this.realm.civs[p.civ].morale = Math.min(100, this.realm.civs[p.civ].morale + 8); cd = 120; break;
+      case 'treaty': if (this.realm && !this.realm.war?.active) { const civ = this.realm.civs[p.civ]; const foe = this.realm.civs.filter((c) => c.id !== p.civ && c.alive).sort((a, b) => a.relations[p.civ] - b.relations[p.civ])[0]; if (foe) { foe.relations[p.civ] += 25; civ.relations[foe.id] += 25; this.log('diplomacy', `${p.name} sealed a pact with the ${foe.name}.`, { who: p.name, important: true }); } } cd = 600; break;
+      case 'tax': if (this.realm) { const civ = this.realm.civs[p.civ]; for (const k of Object.keys(civ.stock)) { const t = civ.stock[k] * 0.1; civ.stock[k] -= t; civ.research += t * 0.5; } } cd = 300; break;
+      case 'attune': p.buffs.swift = this.t + 120; cd = 300; break;
+      case 'blueprint': this.toast(p, 'Blueprints: select an area with the builder mallet (coming soon).'); return;
+      default: return;
+    }
+    p.buffs[cdKey] = this.t + cd;
+    p.swing = 0.3; p.swingKind = 'attack';
+    this.fx.push({ kind: 'secret', x: p.x, y: p.y, z: p.z + 2, t: this.t, data: { to: p.id, text: node.name.replace(' (active)', '') + '!' } });
   }
 
   damageCreature(c: Creature, dmg: number, by: Player | null, knock = 1, special?: string) {
@@ -655,6 +694,7 @@ export class Game {
         }
       }
       for (const k of Object.keys(p.buffs)) if (p.buffs[k] < this.t) delete p.buffs[k];
+      if (p.buffs.shelter) p.warmth = Math.max(p.warmth, 90);
       p.prog.tick(dt);
     }
     this.drops = this.drops.filter((d) => d.n > 0 && this.t - d.t < 600);

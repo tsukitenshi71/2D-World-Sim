@@ -1,10 +1,10 @@
 {
- "when": "2026-12-01T17:38:29.720Z",
+ "when": "2026-12-01T17:40:22.306Z",
  "results": [
   {
    "name": "keyboard movement",
    "ok": true,
-   "info": "[[55.5,90.5],[57.19705627484767,88.80294372515233]]"
+   "info": "[[55.5,90.5],[57.4157879724948,88.5842120275052]]"
   },
   {
    "name": "chop tree gives wood",
@@ -14,12 +14,12 @@
   {
    "name": "dig block",
    "ok": true,
-   "info": "{\"removed\":true,\"placedBack\":true,\"slot\":13,\"drop\":\"dirt\"}"
+   "info": "{\"removed\":true,\"placedBack\":true,\"slot\":12,\"drop\":\"dirt\"}"
   },
   {
    "name": "place block",
    "ok": true,
-   "info": "{\"removed\":true,\"placedBack\":true,\"slot\":13,\"drop\":\"dirt\"}"
+   "info": "{\"removed\":true,\"placedBack\":true,\"slot\":12,\"drop\":\"dirt\"}"
   },
   {
    "name": "craft sticks",
@@ -44,12 +44,12 @@
   {
    "name": "taming by feeding",
    "ok": true,
-   "info": "{\"tamed\":true,\"name\":\"Juniper\",\"trust\":3}"
+   "info": "{\"tamed\":true,\"name\":\"Ash\",\"trust\":3}"
   },
   {
    "name": "melee combat kills a raptor",
    "ok": true,
-   "info": "{\"dead\":true,\"hp\":0,\"hunting\":22}"
+   "info": "{\"dead\":true,\"hp\":0,\"hunting\":43.209646349871264}"
   },
   {
    "name": "skills window",
@@ -59,12 +59,12 @@
   {
    "name": "save and load",
    "ok": true,
-   "info": "{\"ok\":true,\"wood\":true,\"creatures\":141,\"npcs\":37}"
+   "info": "{\"ok\":true,\"wood\":true,\"creatures\":122,\"npcs\":37}"
   },
   {
    "name": "frame rate (software GPU)",
    "ok": true,
-   "info": "{\"blocks\":1833,\"decor\":605,\"sprites\":150,\"ms\":20.200000000186265,\"fps\":41,\"creatures\":146,\"mode\":\"adventure\",\"day\":\"1.55\"}"
+   "info": "{\"blocks\":1833,\"decor\":596,\"sprites\":126,\"ms\":19.700000000186265,\"fps\":46,\"creatures\":122,\"mode\":\"adventure\",\"day\":\"1.55\"}"
   },
   {
    "name": "no page errors",

@@ -159,3 +159,18 @@ test('no language model or network dependency at runtime', () => {
   const src = ['src/sim/game.ts', 'src/sim/realm.ts', 'src/sim/creatures.ts', 'src/server/main.ts', 'src/client/main.ts'].map((f) => readFileSync(f, 'utf8')).join('\n');
   assert.ok(!/openai|anthropic|ollama|fetch\(['"]https?:/i.test(src));
 });
+
+test('active abilities have real effects and cooldowns', () => {
+  const g = newGame(31);
+  const p = g.addPlayer('a', 'Ayla');
+  const sp = speciesById.get('raptor')!;
+  const c = spawnCreature(g, sp, p.x + 2, p.y, p.z, true);
+  p.prog.learned.push('bulwark', 'parry', 'taunt', 'bloodrush', 'rending', 'war_cry');
+  g.intent('a', { t: 'ability', id: 'war_cry' });
+  assert.equal(c.state, 'flee', 'war cry scatters wild beasts');
+  assert.ok(p.buffs.war_cry > g.t);
+  const cd = p.buffs.cd_war_cry; g.intent('a', { t: 'ability', id: 'war_cry' });
+  assert.equal(p.buffs.cd_war_cry, cd, 'cooldown respected');
+  g.intent('a', { t: 'ability', id: 'taunt' });
+  assert.equal(c.target, 'a');
+});

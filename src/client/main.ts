@@ -8,6 +8,7 @@ import { LocalSession, RemoteSession, listSaves, type Session } from './session.
 import { applyPacks } from './packs.ts';
 import { BLOCKS, DECOR, ITEMS, item, bid, did } from '../sim/content.ts';
 import { speciesById, SPECIES } from '../sim/species.ts';
+import { nodeById } from '../sim/progression.ts';
 import { spawnCreature } from '../sim/creatures.ts';
 import type { Creature } from '../sim/creatures.ts';
 import type { Npc } from '../sim/realm.ts';
@@ -154,6 +155,7 @@ function setupInput() {
     else if (k === 'tab') { e.preventDefault(); cycleMode(); }
     else if (p && k === 'q') s.send({ t: 'dodge', face: aimFace(p) });
     else if (p && k === 'f') interactNearest();
+    else if (p && (k === 'v' || k === 'x')) { const act = p.prog.learned.filter((id) => nodeById.get(id)?.active); const id = act[k === 'v' ? 0 : 1]; if (id) s.send({ t: 'ability', id, face: aimFace(p) }); else hud.toast('Learn an active ability in the skill tree (K) — nodes marked (active).'); }
     else if (p && k === 't' && hoverEnt?.kind === 'creature') s.send({ t: 'tame', target: hoverEnt.c.id });
     else if (p && k === 'r') { if (p.mount !== null) s.send({ t: 'mount', target: null }); else { const c = nearestCreature(p, (c) => c.tamedBy === p.id, 3); if (c) s.send({ t: 'mount', target: c.id }); } }
     if (['tab', ' '].includes(k)) e.preventDefault();
@@ -439,6 +441,8 @@ function hintText(s: Session, p: ReturnType<Session['game']['players']['get']>):
     if (d?.places) lines.push(`<div><kbd>RMB</kbd>place ${d.name}</div>`);
     else if (d?.food) lines.push(`<div><kbd>RMB</kbd>eat ${d.name}</div>`);
   }
+  const acts = p.prog.learned.filter((id) => nodeById.get(id)?.active).slice(0, 2);
+  acts.forEach((id, i) => { const cd = Math.max(0, Math.ceil((p.buffs['cd_' + id] ?? 0) - g.t)); lines.push(`<div><kbd>${i ? 'X' : 'V'}</kbd>${nodeById.get(id)!.name.replace(' (active)', '')}${cd ? ` <span class="small">${cd}s</span>` : ' ✓'}</div>`); });
   lines.push(`<div class="small"><kbd>E</kbd>bag <kbd>K</kbd>skills <kbd>C</kbd>clans <kbd>H</kbd>help · ${fps} fps</div>`);
   return lines.join('');
 }

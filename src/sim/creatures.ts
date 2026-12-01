@@ -148,7 +148,7 @@ function decide(g: Game, c: Creature, players: Player[]) {
     threat: () => {
       if (c.tamedBy) return false;
       let threat: Player | null = null, threatD = 1e9;
-      for (const p of players) { const d = dist2(p, c); if (d < sense2 && d < threatD) { threat = p; threatD = d; } }
+      for (const p of players) { if (p.buffs.camo && !p.moving) continue; const d = dist2(p, c); if (d < sense2 && d < threatD) { threat = p; threatD = d; } }
       const predator = g.creatures.find((o) => o.hp > 0 && o !== c && o.sp.prey?.includes(c.sp.id) && dist2(o, c) < sense2);
       const hurtRecently = c.hurt > 0 || (c.lastHurtBy && g.t - c.animT < 8);
       if (predator && (tm === 'skittish' || tm === 'passive' || c.age < c.sp.adultDays)) { fleeFrom(c, predator); return true; }

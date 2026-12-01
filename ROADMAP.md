@@ -18,7 +18,7 @@
 ## Next steps (priority)
 1. Art polish: hut/longhouse roofs, more plant variety, swim/ride/hurt animations, pteranodon & aquatic species, equipment layers on characters.
 2. Dungeons: multi-room generated caverns with traps and a guardian boss per gate; more bosses (Herd Matriarch, Abyss Serpent).
-3. Active abilities for specialization nodes marked "(active)" (war cry, whistle, bloom, volley…): data exists, input binding not yet.
+3. Blueprint (copy/paste structures) is the only active ability still stubbed.
 4. Building-scale construction: blueprint copy/paste, roofs auto-cut-away indoors, stairs/ladders placement helpers.
 5. Balance passes with `tools/simrun.ts` (see BALANCING.md); era 2–3 content (pottery, copper tools, bronze).
 6. Mobile layout polish; gamepad; key rebinding; colour-blind palette option.

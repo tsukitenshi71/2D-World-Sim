@@ -20,6 +20,7 @@
 | Civs | 4 AI personalities, planner, research, intel (imperfect), relations, trade, adaptation, buildings in-world | ✅ |
 | Cycle | Great War, battles, raids on camp, elimination, advance era / reset world, legacy rewards, history | ✅ |
 | Multiplayer | Host, invite codes, tokens/reconnect, sync, rate limit, admin API, absence policy | ✅ mptest |
+| Mobile | Phone layout (compact HUD, vertical menu, joystick + action buttons, scrollable hotbar) | ✅ screenshot |
 | Pages | Fullscreen game, live widget, analytics dashboard, Content Studio | 🟡 |
 | Audio | Synth sfx, ambience, adaptive music | 🟡 |
 | Eras | Dinosaur complete; Stone/Bronze techs + copper/bronze weapons & armour; 4–11 planned | 🟡 |

@@ -67,7 +67,7 @@ export class LocalSession implements Session {
       Object.assign(p, { inv: Array.from({ length: 36 }, () => null), equip: { head: null, body: null, legs: null, shield: null, trinket: null }, mount: null, hp: 100, hunger: 100, thirst: 100 });
       p.prog = Progression.from({ feats: keep.feats, titles: keep.titles }); void legacyHeirloomsOnly;
       const [x, y, z] = w.meta.spawn; p.x = x + 0.5; p.y = y + 0.5; p.z = z; p.spawn = [p.x, p.y, z];
-      for (const [it, n] of [['stone_axe', 1], ['stone_pick', 1], ['flint_spear', 1], ['torch', 6], ['berries', 6], ['campfire', 1], ['seed_grain', 4], ['water_skin', 1]] as [string, number][]) { const k = p.inv.findIndex((s) => !s); if (k >= 0) p.inv[k] = { id: it, n }; }
+      for (const [it, n] of [['stone_axe', 1], ['stone_pick', 1], ['flint_spear', 1], ['torch', 6], ['berries', 10], ['campfire', 1], ['seed_grain', 4], ['water_skin', 1]] as [string, number][]) { const k = p.inv.findIndex((s) => !s); if (k >= 0) p.inv[k] = { id: it, n }; }
     }
     g.realm!.rebirth(g); spawnBosses(g); populate(g, w.meta.spawn[0], w.meta.spawn[1]);
     void speciesById;

@@ -118,7 +118,7 @@ export class Game {
       prog: new Progression(), input: { dx: 0, dy: 0, run: false, jump: false }, swing: 0, swingKind: '', hurt: 0, dodge: 0, block: false, mine: null, lastAct: 0,
       mount: null, online: true, deaths: 0, look, buffs: {}, spawn: [sx + 0.5, sy + 0.5, sz],
     };
-    for (const [it, n] of [['stone_axe', 1], ['stone_pick', 1], ['flint_spear', 1], ['torch', 6], ['berries', 6], ['campfire', 1], ['seed_grain', 4], ['water_skin', 1]] as [string, number][]) add(p.inv, it, n);
+    for (const [it, n] of [['stone_axe', 1], ['stone_pick', 1], ['flint_spear', 1], ['torch', 6], ['berries', 10], ['campfire', 1], ['seed_grain', 4], ['water_skin', 1]] as [string, number][]) add(p.inv, it, n);
     this.players.set(id, p);
     this.log('join', `${name} joined the clan.`, { who: name });
     this.realm?.onPlayerJoin(this, p);

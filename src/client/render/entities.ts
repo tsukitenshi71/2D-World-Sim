@@ -100,7 +100,8 @@ export function creatureDrawable(at: Atlas, c: Creature, gt: number, myId: strin
       }
       ctx.globalAlpha = 1;
       const top = sy - f.ay * (baby ? 0.6 : 1) + 4;
-      if (!dead && (c.hp < c.maxHp || selected || c.sp.boss)) bar(ctx, sx, top - 6, c.sp.boss ? 60 : 22, c.hp / c.maxHp, c.sp.boss ? '#ff7a20' : c.tamedBy ? '#58d070' : '#e03a3a');
+      const named = !dead && (c.sp.boss || c.tamedBy || selected);
+      if (!dead && (c.hp < c.maxHp || selected || c.sp.boss)) bar(ctx, sx, named ? top - 21 : top - 6, c.sp.boss ? 60 : 22, c.hp / c.maxHp, c.sp.boss ? '#ff7a20' : c.tamedBy ? '#58d070' : '#e03a3a');
       if (c.sp.boss && !dead) tag(ctx, `${c.name ?? c.sp.name}  ☠`, sx, top - 9, '#ffb070');
       else if (c.tamedBy && !dead) tag(ctx, `${c.name}${c.tamedBy === myId ? ' ♥' : ''}`, sx, top - 8, '#b8f0a0');
       else if (selected && !dead) tag(ctx, `${c.sp.name}${baby ? ' (young)' : ''}`, sx, top - 8);

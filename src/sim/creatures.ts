@@ -150,7 +150,17 @@ function decide(g: Game, c: Creature, players: Player[]) {
     threat: () => {
       if (c.tamedBy) return false;
       let threat: Player | null = null, threatD = 1e9;
-      for (const p of players) { if (p.buffs.camo && !p.moving) continue; const d = dist2(p, c); if (d < sense2 && d < threatD) { threat = p; threatD = d; } }
+      // a player holding out this creature's food (and not running) is interesting, not threatening
+      for (const p of players) {
+        const held = p.inv[p.sel]?.id;
+        if (held && c.sp.foods.includes(held) && !p.running && tm !== 'aggressive' && !(c.hurt > 0)) {
+          const d = dist2(p, c);
+          if (d < sense2) { c.state = d > 4 ? 'follow' : 'idle'; c.target = p.id; c.face = Math.atan2(p.y - c.y, p.x - c.x); return true; }
+        }
+        if (c.trustBy === p.id && c.trust > 0 && !(c.hurt > 0)) continue;
+        if (p.buffs.camo && !p.moving) continue;
+        const d = dist2(p, c); if (d < sense2 && d < threatD) { threat = p; threatD = d; }
+      }
       const predator = g.creatures.find((o) => o.hp > 0 && o !== c && o.sp.prey?.includes(c.sp.id) && dist2(o, c) < sense2);
       const hurtRecently = c.hurt > 0 || (c.lastHurtBy && g.t - c.animT < 8);
       if (predator && (tm === 'skittish' || tm === 'passive' || c.age < c.sp.adultDays)) { fleeFrom(c, predator); return true; }
@@ -257,7 +267,7 @@ function act(g: Game, c: Creature, players: Player[], dt: number) {
     case 'sleep': c.energy = Math.min(100, c.energy + dt * 5); if (g.daylight() > 0.3) c.state = 'idle'; break;
     case 'flee': speed *= 1.35; if (c.goal) { gx = c.goal[0]; gy = c.goal[1]; want = true; } break;
     case 'follow': case 'herd': case 'return': case 'wander': case 'graze': case 'drink': {
-      if (c.state === 'follow') { const o = g.players.get(String(c.target)); if (o) { gx = o.x; gy = o.y; want = dist2(o, c) > 4; speed *= dist2(o, c) > 64 ? 1.5 : 1; } }
+      if (c.state === 'follow') { const o = g.players.get(String(c.target)); if (o) { gx = o.x; gy = o.y; want = dist2(o, c) > 4; speed *= c.tamedBy ? (dist2(o, c) > 64 ? 1.5 : 1) : 0.45; } }
       else if (c.goal) { gx = c.goal[0]; gy = c.goal[1]; want = true; }
       if (c.state === 'wander') speed *= 0.45;
       if (c.goal && dist2(c, { x: gx, y: gy }) < 0.5) {

@@ -10,7 +10,7 @@
 | Survival | Hunger, thirst, warmth, stamina, food buffs, campfire warmth, beds/spawn, sleep skip | 🟡 |
 | Crafting | 70+ recipes, stations (campfire, workbench, kiln, drying rack, loom), quality, era gates, specialization gates | ✅ |
 | Farming | Hoe → farmland, 5 crops × 4 stages, watering/season effects | 🟡 |
-| Creatures | 8 species, utility AI, herds/packs, predators/prey, LOD, breeding/genes/mutations | ✅ |
+| Creatures | 11 species incl. flying Skyfin and aquatic Abyss Serpent, Herd Matriarch boss, utility AI, herds/packs, predators/prey, LOD, breeding/genes/mutations | ✅ |
 | Taming | feed / trust (daily) / egg (campfire hatch) / rescue; orders; mounts with saddles | ✅ |
 | Combat | Melee/ranged, crits, knockback, specials, blocking/parry, dodge i-frames, boss phases + telegraphs | ✅ |
 | RPG | 17 skills, 8 classes, 24 specs × 4 nodes, 6 hybrids, 3 hidden, anti-exploit | ✅ |
@@ -21,6 +21,9 @@
 | Multiplayer | Host, invite codes, tokens/reconnect, sync, rate limit, admin API, absence policy | ✅ mptest |
 | Pages | Fullscreen game, live widget, analytics dashboard, Content Studio | 🟡 |
 | Audio | Synth sfx, ambience, adaptive music | 🟡 |
-| Eras | Dinosaur complete; Stone/Bronze techs; 4–11 planned | ⬜ |
+| Eras | Dinosaur complete; Stone/Bronze techs + copper/bronze weapons & armour; 4–11 planned | 🟡 |
 | Active abilities | 20 actives (war cry, taunt, flurry, whistle, volley, camouflage, bloom, feast, breach, flash pot, sharpen, remedy, firepot, dowsing, treaty, tithe…) on V/X with cooldowns | ✅ |
-| Multi-room dungeons | single sealed cavern | ⬜ |
+| Dungeons | Gate opens a generated 6-chamber complex (crystal/fungus/bone/lava/cache/guard rooms) with the Herd Matriarch boss (calls her herd at phase 2) | ✅ |
+| Storage | Chests/crates store items, saved, synced, spill when broken | ✅ |
+| Scouting | Visiting a rival camp gives exact intel + first-contact history | 🟡 |
+| NPC navigation | Bounded A* (step ≤1, drop ≤3, avoids water/solid decor) | ✅ |

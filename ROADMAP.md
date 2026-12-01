@@ -16,8 +16,8 @@
 | 12 | Expansion | Stone/Bronze techs exist; eras 4–11 need content |
 
 ## Next steps (priority)
-1. Art polish: hut/longhouse roofs, more plant variety, swim/ride/hurt animations, pteranodon & aquatic species, equipment layers on characters.
-2. Dungeons: multi-room generated caverns with traps and a guardian boss per gate; more bosses (Herd Matriarch, Abyss Serpent).
+1. Art polish: longhouse, more plant variety, swim/ride/hurt animations, equipment layers on characters, bigger boss sprites.
+2. More boss variety per dungeon gate; traps beyond lava; dungeon-specific music.
 3. Blueprint (copy/paste structures) is the only active ability still stubbed.
 4. Building-scale construction: blueprint copy/paste, roofs auto-cut-away indoors, stairs/ladders placement helpers.
 5. Balance passes with `tools/simrun.ts` (see BALANCING.md); era 2–3 content (pottery, copper tools, bronze).

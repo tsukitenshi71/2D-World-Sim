@@ -30,6 +30,7 @@ export class Hud {
   portrait: HTMLCanvasElement; mini: HTMLCanvasElement; miniT = 0; miniImg: ImageData | null = null;
   onClose: (() => void) | null = null;
   dialogNpc: number | null = null;
+  chest: [number, number, number] | null = null;
   scale = 1; iconUrl = 'assets/icons.png';
   mode: () => string = () => 'adventure';
 
@@ -240,7 +241,7 @@ export class Hud {
     const g = this.s.game, p = this.me; if (!p) return;
     const scroll = W.querySelector('.body')?.scrollTop ?? 0;
     W.innerHTML = '';
-    const head = h('div', { class: 'head' }, h('h2', {}, { inv: 'Inventory & Crafting', skills: 'Mastery & Skills', civ: 'Civilization', beasts: 'Creatures', chron: 'Chronicle & Legacy', set: 'Settings', map: 'World Map', help: 'How to play' }[this.win!] ?? ''), h('button', { onclick: () => this.close() }, '✕'));
+    const head = h('div', { class: 'head' }, h('h2', {}, { chest: 'Storage', inv: 'Inventory & Crafting', skills: 'Mastery & Skills', civ: 'Civilization', beasts: 'Creatures', chron: 'Chronicle & Legacy', set: 'Settings', map: 'World Map', help: 'How to play' }[this.win!] ?? ''), h('button', { onclick: () => this.close() }, '✕'));
     const body = h('div', { class: 'body' });
     W.append(head, body);
     if (this.win === 'inv') this.winInventory(body, p);
@@ -251,6 +252,7 @@ export class Hud {
     else if (this.win === 'set') this.winSettings(body);
     else if (this.win === 'map') this.winMap(body, p);
     else if (this.win === 'help') body.innerHTML = HELP;
+    else if (this.win === 'chest') this.winChest(body, p);
     body.scrollTop = scroll;
     void g;
   }
@@ -296,6 +298,19 @@ export class Hud {
   canCraft(p: Player, r: (typeof RECIPES)[number]) {
     const g = this.s.game;
     return r.ins.every(([id, n]) => count(p.inv, id) >= n) && (!r.station || g.nearStation(p, r.station)) && (!r.skill || p.prog.knows(r.skill));
+  }
+
+  winChest(body: HTMLElement, p: Player) {
+    const [x, y, z] = this.chest!; const g = this.s.game;
+    const box = g.container(x, y, z);
+    if (!box || !g.inReach(p, x, y, z, 0.5)) { this.close(); return; }
+    const grid = (slots: (typeof p.inv), dir: 'put' | 'take', title: string) => {
+      const c = h('div', { class: 'card' }, h('h3', {}, title, h('span', { class: 'small' }, ' — click to move')));
+      const gr = h('div', { class: 'grid' });
+      slots.forEach((st, i) => { const sl = h('div', { class: 'slot' }); this.fillSlot(sl, st); sl.addEventListener('click', () => { this.s.send({ t: 'store', x, y, z, slot: i, dir }); this.audio.sfx('pickup'); setTimeout(() => this.renderWindow(), 60); }); gr.append(sl); });
+      c.append(gr); return c;
+    };
+    body.append(h('div', { class: 'cols' }, grid(box, 'take', 'Chest'), grid(p.inv, 'put', 'Backpack')));
   }
 
   winSkills(body: HTMLElement, p: Player) {

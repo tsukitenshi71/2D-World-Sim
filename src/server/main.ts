@@ -181,6 +181,7 @@ setInterval(() => {
       t: 'snap', time: game.t, weather: game.weather,
       players: [...game.players.values()].filter((p) => p.online || p.id === cl.pid).map((p) => ({ ...p, prog: { ...p.prog }, input: undefined })),
       creatures: game.creatures.filter((c) => cl.viewer || near(c.x, c.y)).map((c) => ({ ...c, sp: c.sp.id })),
+      containers: [...game.containers.entries()].filter(([k]) => { const c = Math.floor(k / game.world.H); return near(c % game.world.W, Math.floor(c / game.world.W), 16); }),
       drops: game.drops.filter((d) => near(d.x, d.y)), projectiles: game.projectiles, cols, realm, fx: fx.filter((f) => near(f.x, f.y, 40)), events: evs,
     };
     if (cl.ws.readyState === 1 && cl.ws.bufferedAmount < 2_000_000) cl.ws.send(JSON.stringify(msg));

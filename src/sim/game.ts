@@ -55,6 +55,7 @@ export type Intent =
   | { t: 'learn'; skill: string }
   | { t: 'give'; civ: number; item: string; n: number }          // contribute to civilisation stockpile
   | { t: 'ability'; id: string; face?: number }
+  | { t: 'store'; x: number; y: number; z: number; slot: number; dir: 'put' | 'take' }
   | { t: 'chat'; text: string };
 
 const EQUIP_SLOTS = ['head', 'body', 'legs', 'shield', 'trinket'] as const;
@@ -71,6 +72,7 @@ export class Game {
   nextId = 1;
   weather = { kind: 'clear' as 'clear' | 'rain' | 'storm' | 'fog' | 'snow', until: 0, rain: 0, fog: 0, storm: 0, snow: 0 };
   realm: Realm | null = null;
+  containers = new Map<number, Slots>(); // decor cell -> stored stacks (chests, crates)
   growth = new Map<number, number>(); // decor cell -> planted day (crops/regrowth)
   fx: { kind: string; x: number; y: number; z: number; t: number; data?: unknown }[] = []; // transient effects for clients
 
@@ -151,6 +153,7 @@ export class Game {
       case 'command': this.command(p, it.target, it.cmd); break;
       case 'learn': p.prog.learn(it.skill); break;
       case 'give': if (this.realm && remove(p.inv, it.item, Math.max(1, it.n | 0))) this.realm.contribute(this, p, it.item, Math.max(1, it.n | 0)); break;
+      case 'store': this.store(p, it.x | 0, it.y | 0, it.z | 0, it.slot | 0, it.dir); break;
       case 'ability': this.ability(p, String(it.id), typeof it.face === 'number' ? it.face : p.face); break;
       case 'chat': this.log('chat', `${p.name}: ${String(it.text).slice(0, 200)}`, { who: p.name }); break;
     }
@@ -285,6 +288,8 @@ export class Game {
         this.giveDrops(p, def.harvest.drops, x + 0.5, y + 0.5, zz);
         if (def.harvest.xp) p.prog.gain(def.harvest.xp[0] as SkillId, def.harvest.xp[1], this, p);
         else p.prog.gain('gathering', 1, this, p);
+        const box = this.containers.get(w.cell(x, y, zz));
+        if (box) { for (const st of box) if (st) this.spawnDrop(st.id, st.n, x + 0.5, y + 0.5, zz); this.containers.delete(w.cell(x, y, zz)); }
         const becomes = def.harvest.becomes ? did(def.harvest.becomes) : 0;
         w.setDecor(x, y, zz, becomes);
         if (becomes && DECOR[becomes].growth) this.growth.set(w.cell(x, y, zz), this.day);
@@ -527,6 +532,23 @@ export class Game {
     if (this.realm) hits += this.realm.hitNpcs(this, p, face, wpn.reach, dmg);
     if (hits) { this.wearTool(p); if (wpn.special === 'lifesteal') p.hp = Math.min(p.maxHp, p.hp + dmg * 0.15); }
     this.fx.push({ kind: 'swing', x: p.x, y: p.y, z: p.z, t: this.t, data: { face, hit: hits > 0, crit } });
+  }
+
+  /** Container at a cell (created lazily for chests and crates). */
+  container(x: number, y: number, z: number): Slots | null {
+    const d = this.world.decorAt(x, y, z);
+    if (!d || !DECOR[d].storage) return null;
+    const k = this.world.cell(x, y, z);
+    let c = this.containers.get(k);
+    if (!c) { c = makeInv(DECOR[d].storage! * (this.players.size && [...this.players.values()].some((p) => p.prog.learned.includes('hoard')) ? 2 : 1)); this.containers.set(k, c); }
+    return c;
+  }
+  store(p: Player, x: number, y: number, z: number, slot: number, dir: 'put' | 'take') {
+    if (!this.inReach(p, x, y, z, 0.5)) return;
+    const box = this.container(x, y, z); if (!box) return;
+    if (dir === 'put') { const s = p.inv[slot]; if (!s) return; const left = add(box, s.id, s.n, { dur: s.dur, q: s.q }); if (left === s.n) return; if (left) s.n = left; else p.inv[slot] = null; }
+    else { const s = box[slot]; if (!s) return; const left = add(p.inv, s.id, s.n, { dur: s.dur, q: s.q }); if (left) s.n = left; else box[slot] = null; }
+    this.world.markDirty(x, y);
   }
 
   /** Specialization actives: real mechanics with cooldowns (seconds). */

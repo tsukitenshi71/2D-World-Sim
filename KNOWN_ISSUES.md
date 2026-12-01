@@ -1,7 +1,8 @@
 # Known issues
 - Remote clients replace the creature list every snapshot (fine up to ~200 nearby creatures; delta compression would help).
 - Two browser tabs in the same profile share one account token (by design for reconnection; use another profile to test two players).
-- Villagers path with simple steering (no A*); they can get stuck behind cliffs (they re-plan after a few seconds).
+- Creatures still steer directly (only villagers use A*); large herds can bunch at cliff bases.
+- Bosses reuse their species' sprite size (the Herd Matriarch is drawn like a large triceratops).
 - Large tree canopies drawn at their base row can overlap a cliff in the same diagonal row.
 - Snapshot of realm civs is sent in full every 100 ms (a few KB); acceptable on LAN, could be trimmed.
 - Rex boss leash/lair uses distance only; it can be kited out of the volcano and reset.

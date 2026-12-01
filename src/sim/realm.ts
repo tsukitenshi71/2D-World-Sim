@@ -7,6 +7,7 @@ import { speciesById } from './species.ts';
 import { DECOR, ITEMS, did, bid, AIR, decorByName, BLOCKS } from './content.ts';
 import { add } from './inventory.ts';
 import { Rng } from './rng.ts';
+import { findPath } from './pathfind.ts';
 import { TECHS, techById, ERAS, type Tech, type TechBranch } from './tech.ts';
 
 export type Job = 'farmer' | 'gatherer' | 'hunter' | 'builder' | 'crafter' | 'soldier' | 'scholar' | 'trader' | 'tamer' | 'child' | 'elder';
@@ -15,7 +16,7 @@ export interface Npc {
   parents: number[]; partner: number | null; children: number[]; home: number; mood: number; hunger: number;
   opinion: Record<string, number>; memory: string[]; ambition: string; traits: string[]; kills: number; famous: boolean;
   // embodiment (only while near a player)
-  body: { x: number; y: number; z: number; face: number; anim: 'idle' | 'walk' | 'attack'; animT: number; goal: [number, number] | null; task: string; hp: number; hostile: boolean; atk: number } | null;
+  body: { x: number; y: number; z: number; face: number; anim: 'idle' | 'walk' | 'attack'; animT: number; goal: [number, number] | null; task: string; hp: number; hostile: boolean; atk: number; path?: [number, number][] } | null;
 }
 export interface Building { kind: string; x: number; y: number; z: number; hp: number }
 export interface Personality { military: number; growth: number; tech: number; economy: number }
@@ -288,6 +289,21 @@ export class Realm {
 
   hourly(g: Game) {
     const hourOfDay = Math.floor(g.calendar().hour);
+    // players scouting rival camps give their clan exact, fresh intel
+    for (const p of g.players.values()) {
+      if (!p.online) continue;
+      const mine = this.civs[p.civ];
+      for (const c of this.civs) {
+        if (c.id === p.civ || !c.alive || Math.hypot(p.x - c.home[0], p.y - c.home[1]) > 30) continue;
+        const first = mine.intel[c.id].seen < 0;
+        mine.intel[c.id] = { army: this.armyPower(g, c), tech: c.techs.length, pop: this.pop(c), seen: Math.floor(g.day) };
+        if (first) {
+          p.prog.gain('exploring', 30, g, p); p.prog.feat('contact_' + c.id, g, p);
+          this.history.record(g, 'contact', `${p.name} made first contact with the ${c.name}.`, { who: p.name, x: c.home[0], y: c.home[1] });
+          g.log('contact', `You found the ${c.name}. Your clan now knows their strength.`, { important: true });
+        }
+      }
+    }
     for (const civ of this.civs) if (civ.alive) this.civHour(g, civ, hourOfDay);
     if (hourOfDay === 6) this.daily(g);
     // war phase
@@ -650,9 +666,15 @@ export class Realm {
       if (this.rng.chance(0.02) || !b.goal) {
         // pick a work spot for the job: fields, forest edge, workbench, fire, or patrol ring for soldiers
         const spot = this.jobSpot(civ, n);
-        b.goal = spot; b.task = 'walk';
+        b.goal = spot; b.task = 'walk'; b.path = undefined;
       }
-    } else { b.face = Math.atan2(b.goal[1] - b.y, b.goal[0] - b.x); this.walk(g, b, b.face, n.job === 'child' ? 2.2 : 1.7, dt); }
+    } else {
+      // follow A* waypoints toward the goal (planned once per goal)
+      if (!b.path) b.path = findPath(g.world, b.x, b.y, b.goal[0], b.goal[1]) ?? [];
+      while (b.path.length && Math.hypot(b.path[0][0] - b.x, b.path[0][1] - b.y) < 0.35) b.path.shift();
+      const wp = b.path[0] ?? b.goal;
+      b.face = Math.atan2(wp[1] - b.y, wp[0] - b.x); this.walk(g, b, b.face, n.job === 'child' ? 2.2 : 1.7, dt);
+    }
     if (b.anim === 'attack' && g.t - b.animT > 0.8) { b.animT = g.t; if (n.job === 'gatherer' && this.rng.chance(0.08)) this.gatherAt(g, civ, b); }
   }
 
@@ -674,7 +696,7 @@ export class Realm {
     b.x = e.x; b.y = e.y; b.z = e.z;
     const fl = g.floorUnder(b.x, b.y, b.z, 0.2); b.z = b.z > fl ? Math.max(fl, b.z - 8 * dt) : fl;
     if (g.world.liquid(Math.floor(b.x), Math.floor(b.y), Math.floor(b.z))) { b.x = ox; b.y = oy; b.goal = null; }
-    if (Math.hypot(b.x - ox, b.y - oy) < sp * dt * 0.2) b.goal = null;
+    if (Math.hypot(b.x - ox, b.y - oy) < sp * dt * 0.2) { b.goal = null; b.path = undefined; }
     b.anim = 'walk';
   }
 

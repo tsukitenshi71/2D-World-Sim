@@ -293,13 +293,13 @@ def main():
             t = extra['tool']; hr = ORANGE if 'copper' in iid else GOLD if 'bronze' in iid else BONE if 'shovel' in iid or 'hoe' in iid else FLINT
             icon = tool(hr, t)
         elif kind == 'weapon':
-            m = {'club': 'club', 'flint_spear': 'spear', 'bone_blade': 'blade', 'sling': 'sling', 'short_bow': 'bow', 'fang_dagger': 'dagger', 'horn_maul': 'maul', 'obsidian_glaive': 'glaive', 'tyrant_cleaver': 'cleaver', 'storm_atlatl': 'atlatl'}
-            icon = weapon(m.get(iid, 'club'), BONE if iid == 'bone_blade' else FLINT)
+            m = {'club': 'club', 'flint_spear': 'spear', 'bone_blade': 'blade', 'sling': 'sling', 'short_bow': 'bow', 'fang_dagger': 'dagger', 'horn_maul': 'maul', 'obsidian_glaive': 'glaive', 'tyrant_cleaver': 'cleaver', 'storm_atlatl': 'atlatl', 'copper_spear': 'spear', 'bronze_sword': 'blade', 'bronze_axe': 'maul'}
+            icon = weapon(m.get(iid, 'club'), BONE if iid == 'bone_blade' else ORANGE if 'copper' in iid else GOLD if 'bronze' in iid else FLINT)
         elif kind == 'ammo':
             icon = weapon('ammo', PURPLE if iid == 'dart' else FLINT)
         elif kind == 'armor':
             slot = extra['slot']
-            r = {'hide': HIDE, 'bone': BONE, 'scale': TEAL, 'wood': WOOD, 'frill': ORANGE, 'feather': RED, 'amber': ORANGE, 'night': TEAL}[iid.split('_')[0]]
+            r = {'copper': ORANGE, 'bronze': GOLD, 'hide': HIDE, 'bone': BONE, 'scale': TEAL, 'wood': WOOD, 'frill': ORANGE, 'feather': RED, 'amber': ORANGE, 'night': TEAL}[iid.split('_')[0]]
             icon = armor('cloak' if 'cloak' in iid else 'charm' if slot == 'trinket' else slot, r)
         elif kind in ('food', 'seed'):
             icon = food(iid)

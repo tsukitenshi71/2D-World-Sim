@@ -128,6 +128,7 @@ function applySnapshot(g: Game, m: Snap, me: string) {
   for (const id of [...g.players.keys()]) if (!m.players.some((p) => p.id === id)) g.players.delete(id);
   g.creatures = m.creatures.map((c) => ({ ...c, sp: speciesById.get(c.sp)! }));
   g.drops = m.drops; g.projectiles = m.projectiles;
+  for (const [k, v] of (m as unknown as { containers?: [number, never][] }).containers ?? []) g.containers.set(k, v);
   for (const [x, y, colBlocks, dec] of m.cols) {
     const base = (y * g.world.W + x) * g.world.H;
     for (let z = 0; z < g.world.H; z++) g.world.blocks[base + z] = colBlocks[z] ?? 0;

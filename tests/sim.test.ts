@@ -190,3 +190,30 @@ test('dungeon gate opens a multi-room complex with guardians and a boss', () => 
   }
   assert.fail('no dungeon gate in test seeds');
 });
+
+test('chests store items, survive save/load and spill when broken', () => {
+  const g = newGame(41);
+  const p = g.addPlayer('a', 'Ayla'); const w = g.world;
+  const x = Math.floor(p.x) + 1, y = Math.floor(p.y), z = w.groundAt(x, y) + 1;
+  w.setDecor(x, y, z, DECOR.findIndex((d) => d.name === 'chest'));
+  add(p.inv, 'amber', 5); const slot = p.inv.findIndex((s) => s?.id === 'amber');
+  g.intent('a', { t: 'store', x, y, z, slot, dir: 'put' });
+  assert.equal(count(p.inv, 'amber'), 0); assert.equal(count(g.container(x, y, z)!, 'amber'), 5);
+  const { world, state } = serializeGame(g); const h = deserializeGame(world, state);
+  assert.equal(count(h.container(x, y, z)!, 'amber'), 5);
+  g.intent('a', { t: 'store', x, y, z, slot: 0, dir: 'take' });
+  assert.equal(count(p.inv, 'amber'), 5);
+});
+
+test('pathfinding routes around obstacles and respects step heights', async () => {
+  const { World } = await import('../src/sim/world.ts');
+  const { findPath } = await import('../src/sim/pathfind.ts');
+  const { bid } = await import('../src/sim/content.ts');
+  const w = new World(16, 16, 8);
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) w.setRaw(x, y, 0, bid('stone'));
+  for (let y = 0; y < 12; y++) for (let z = 1; z < 4; z++) w.setRaw(8, y, z, bid('stone')); // a 3-high wall with a gap at y>=12
+  w.recalcAllTops();
+  const p = findPath(w, 2, 2, 13, 2)!;
+  assert.ok(p && p.length > 11, 'path exists around the wall');
+  assert.ok(p.every(([x, y]) => !(Math.floor(x) === 8 && Math.floor(y) < 12)), 'never climbs the wall');
+});

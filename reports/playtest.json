@@ -1,15 +1,15 @@
 {
- "when": "2026-12-01T17:40:22.306Z",
+ "when": "2026-12-01T18:43:04.125Z",
  "results": [
   {
    "name": "keyboard movement",
    "ok": true,
-   "info": "[[55.5,90.5],[57.4157879724948,88.5842120275052]]"
+   "info": "[[55.5,90.5],[57.45350033415808,88.54649966584192]]"
   },
   {
    "name": "chop tree gives wood",
    "ok": true,
-   "info": "{\"ok\":true,\"before\":0,\"after\":5}"
+   "info": "{\"ok\":true,\"before\":0,\"after\":4}"
   },
   {
    "name": "dig block",
@@ -24,12 +24,12 @@
   {
    "name": "craft sticks",
    "ok": true,
-   "info": "{\"sticks\":3,\"bench\":1}"
+   "info": "{\"sticks\":4,\"bench\":1}"
   },
   {
    "name": "craft workbench",
    "ok": true,
-   "info": "{\"sticks\":3,\"bench\":1}"
+   "info": "{\"sticks\":4,\"bench\":1}"
   },
   {
    "name": "workbench station crafting",
@@ -49,7 +49,7 @@
   {
    "name": "melee combat kills a raptor",
    "ok": true,
-   "info": "{\"dead\":true,\"hp\":0,\"hunting\":43.209646349871264}"
+   "info": "{\"dead\":true,\"hp\":0,\"hunting\":22}"
   },
   {
    "name": "skills window",
@@ -59,12 +59,12 @@
   {
    "name": "save and load",
    "ok": true,
-   "info": "{\"ok\":true,\"wood\":true,\"creatures\":122,\"npcs\":37}"
+   "info": "{\"ok\":true,\"wood\":true,\"creatures\":131,\"npcs\":37}"
   },
   {
    "name": "frame rate (software GPU)",
    "ok": true,
-   "info": "{\"blocks\":1833,\"decor\":596,\"sprites\":126,\"ms\":19.700000000186265,\"fps\":46,\"creatures\":122,\"mode\":\"adventure\",\"day\":\"1.55\"}"
+   "info": "{\"blocks\":1833,\"decor\":596,\"sprites\":134,\"ms\":18.29999999998836,\"fps\":37,\"creatures\":131,\"mode\":\"adventure\",\"day\":\"1.55\"}"
   },
   {
    "name": "no page errors",

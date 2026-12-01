@@ -223,6 +223,8 @@ function rightClick() {
   if (p.equip.shield && (!d || d.kind === 'weapon')) { s.send({ t: 'block', on: true }); return; }
   if (d?.food || d?.armor || d?.kind === 'egg' || d?.id === 'treasure_map') { s.send({ t: 'use', slot: p.sel }); if (d.food) audio.sfx('eat'); return; }
   if (hover) {
+    const box = [[hover.x, hover.y, hover.z], [hover.x, hover.y, hover.z + 1]].find(([x, y, z]) => g.container(x, y, z));
+    if (box && !d?.places) { hud.chest = box as [number, number, number]; hud.open('chest'); return; }
     if (d?.places) {
       const [x, y, z] = hover.face === 'top' ? [hover.x, hover.y, hover.z + 1] : hover.face === 'left' ? [hover.x, hover.y + 1, hover.z] : [hover.x + 1, hover.y, hover.z];
       s.send({ t: 'place', x, y, z, slot: p.sel }); audio.sfx('place'); return;

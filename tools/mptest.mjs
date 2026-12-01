@@ -21,7 +21,7 @@ await a.keyboard.down('d'); await a.waitForTimeout(800); await a.keyboard.up('d'
 const pos = await a.evaluate(() => { const s = window.__session; const p = s.game.players.get(s.me); return [p.x, p.y]; });
 const posB = await b.evaluate((id) => { const g = window.__session.game; const p = [...g.players.values()].find((q) => q.name === 'Ayla'); return [p.x, p.y]; });
 check('server-authoritative movement replicated', Math.hypot(pos[0] - posB[0], pos[1] - posB[1]) < 1.5, JSON.stringify([pos, posB]));
-const edit = await a.evaluate(async () => { const s = window.__session, g = s.game, p = g.players.get(s.me), w = g.world; const x = Math.floor(p.x) + 1, y = Math.floor(p.y), z = w.groundAt(x, y); for (let i = 0; i < 25; i++) { s.send({ t: 'hit', x, y, z }); await new Promise((r) => setTimeout(r, 250)); } return [x, y, z]; });
+const edit = await a.evaluate(async () => { const s = window.__session, g = s.game, p = g.players.get(s.me), w = g.world; let x = Math.floor(p.x) + 1, y = Math.floor(p.y); for (const [dx, dy] of [[1, 0], [0, 1], [-1, 0], [0, -1], [1, 1], [-1, 1], [1, -1]]) { const xx = Math.floor(p.x) + dx, yy = Math.floor(p.y) + dy, zz = w.groundAt(xx, yy); if (!w.decorAt(xx, yy, zz + 1) && !w.liquid(xx, yy, zz + 1)) { x = xx; y = yy; break; } } const z = w.groundAt(x, y); for (let i = 0; i < 25; i++) { s.send({ t: 'hit', x, y, z }); await new Promise((r) => setTimeout(r, 250)); } return [x, y, z]; });
 await b.waitForTimeout(800);
 const bSees = await b.evaluate(([x, y, z]) => window.__session.game.world.get(x, y, z), edit);
 check('block edit synced to the other client', bSees === 0, `cell ${edit} = ${bSees}`);

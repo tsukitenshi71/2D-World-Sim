@@ -111,8 +111,9 @@ export class ContentRegistry {
   }
 
   /** Index lookup that throws a clear error for unknown references. */
-  req(kind: 'block' | 'floor' | 'liquid' | 'item', id: string, where: string): number {
-    const t = kind === 'block' ? this.blockT : kind === 'floor' ? this.floorT : kind === 'liquid' ? this.liquidT : this.itemT;
+  req(kind: 'block' | 'floor' | 'liquid' | 'item' | 'biome' | 'species', id: string, where: string): number {
+    const t: { idx(id: string): number | undefined } =
+      kind === 'block' ? this.blockT : kind === 'floor' ? this.floorT : kind === 'liquid' ? this.liquidT : kind === 'biome' ? this.biomeT : kind === 'species' ? this.speciesT : this.itemT;
     const v = t.idx(id);
     if (v === undefined) throw new Error(`${where} references unknown ${kind} "${id}"`);
     return v;
@@ -191,6 +192,12 @@ export class ContentRegistry {
       if (c.liquid) this.req('liquid', c.liquid.id, `cave level ${n + 1} liquid`);
     });
     for (const k of this.starterKit) this.req('item', k.item, 'starterKit');
+    for (const s of this.species) {
+      for (const h of s.habitats) this.req('biome', h, `Species "${s.id}" habitat`);
+      for (const p of s.prey) this.req('species', p, `Species "${s.id}" prey`);
+      for (const d of s.drops) this.req('item', d.item, `Species "${s.id}" drop`);
+      if (s.group[0] > s.group[1]) throw new Error(`Species "${s.id}" group min must be <= max`);
+    }
   }
 
   /** Items dropped when a block (or floor) breaks: explicit drops, else its own item. */

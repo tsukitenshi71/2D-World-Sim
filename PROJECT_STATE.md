@@ -19,6 +19,18 @@ _Last updated: Milestone 1 complete (layered top-down block world). Earlier top-
 
 Latest: 23/23 tests, 21/21 playtest checks. Benchmarks: `reports/benchmark.md` (16-player physics step 0.003 ms; 1024² world gen 2.3 s).
 
+## Bestiary — era 1 (Age of Dinosaurs) in the registry
+
+- 23 era 1 species in `content/packs/core/pack.json`, picked by the player in the "Animal Draft" swipe deck: 6 apex hunters
+  (T-rex is the era boss), predators, pack hunters, small hunters/scavengers, 7 plant eaters (apatosaurus herds, chasmosaurus…),
+  plus fish. Crab is waiting for redrawn art.
+- Species schema gained `eras`, `role`, `boss`, `aquatic`, `nocturnal`, `group`, `period`, `lengthM`, `sprite` (image + layout +
+  facing + credit/license/source) and `drops`; habitats, prey and drops are cross-checked. The 8 older mammals are tagged eras 3–4.
+- Sprites live in `content/packs/core/art/creatures/` with `art/CREDITS.md` (CC BY-SA 3.0). 19 new materials/foods
+  (meat, hide, bones, feathers, claws, horns, scutes, rex tooth…) and two furnace recipes.
+- Not yet: creatures are registry data only — spawning, AI behaviour and in-game sprite rendering come with Milestone 2.
+  The dinosaur art is one side pose each; walk/attack animation frames still need drawing. New items use placeholder icons.
+
 ## Known gaps / next
 - No creatures, NPCs, combat, farming growth, liquids flow or weather yet (Milestones 2–5).
 - Remote/LAN multiplayer and permissions not yet exposed (host binds 127.0.0.1).

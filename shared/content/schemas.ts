@@ -27,6 +27,24 @@ export const FLOOR_STYLES = [
 
 const DropSchema = z.object({ item: id, count: intRange.default([1, 1]), chance: unit.default(1) });
 
+export const SPECIES_ROLES = ['apex', 'predator', 'pack_hunter', 'small_hunter', 'scavenger', 'grazer', 'giant_grazer', 'ambient', 'aquatic'] as const;
+
+/** A sprite image inside a content pack, plus its attribution (required for every shipped asset). */
+export const SpriteSchema = z.object({
+  /** Path relative to the pack folder, e.g. "art/creatures/tyrannosaurus.png". */
+  image: z.string().regex(/^[a-z0-9_\-/]+\.png$/, 'sprite paths are lowercase relative .png paths').refine((p) => !p.split('/').includes('..'), 'no ".." in sprite paths'),
+  /** "single" = one side-view pose; "grid3x4" = 3 walk frames × 4 facings (up, right, down, left). */
+  layout: z.enum(['single', 'grid3x4']).default('single'),
+  /** Which way a "single" pose faces (the renderer mirrors it for the other side). */
+  facing: z.enum(['left', 'right']).default('right'),
+  /** The image already contains a ground shadow. */
+  shadow: z.boolean().default(false),
+  credit: z.string().min(1).max(200),
+  license: z.string().min(1).max(60),
+  source: z.string().max(300).optional(),
+});
+export type SpriteDef = z.infer<typeof SpriteSchema>;
+
 export const BlockSchema = z.object({
   id,
   name: z.string().min(1).max(48),
@@ -196,6 +214,24 @@ export const SpeciesSchema = z.object({
   density: z.number().min(0).max(50),
   maxPopulation: z.number().int().min(1).max(20000).default(1500),
   senseRange: z.number().min(1).max(40).default(8),
+  /** World eras the species lives in (1 = Age of Dinosaurs on Pangaea, 2 = split continents, 3 = Ice Age, 4 = first farming…).
+   *  Omitted = every era. */
+  eras: z.array(z.number().int().min(1).max(20)).min(1).optional(),
+  /** Behaviour archetype the AI framework maps to a behaviour profile. */
+  role: z.enum(SPECIES_ROLES).optional(),
+  /** A unique, world-level boss creature (few per world, special loot, announced events). */
+  boss: z.boolean().default(false),
+  aquatic: z.boolean().default(false),
+  nocturnal: z.boolean().default(false),
+  /** Group size when spawned (pack/herd). */
+  group: z.tuple([z.number().int().min(1).max(60), z.number().int().min(1).max(60)]).default([1, 1]),
+  /** Real-world period and body length, shown in the bestiary. */
+  period: z.string().max(80).optional(),
+  lengthM: z.number().min(0.05).max(60).optional(),
+  /** Pixel-art sprite shipped inside the content pack (path relative to the pack folder). */
+  sprite: SpriteSchema.optional(),
+  /** Loot when killed or butchered. */
+  drops: z.array(DropSchema).default([]),
 });
 export type SpeciesDef = z.infer<typeof SpeciesSchema>;
 

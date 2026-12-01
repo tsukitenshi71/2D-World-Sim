@@ -242,7 +242,7 @@ export function breed(g: Game, a: Creature, b: Creature) {
     const baby = spawnCreature(g, a.sp, a.x + 0.3, a.y + 0.3, a.z, false, genes);
     baby.herd = a.herd;
     if (a.tamedBy) { baby.tamedBy = a.tamedBy; baby.civ = a.civ; baby.order = 'follow'; baby.temperOverride = 'passive'; baby.name = null; }
-    if (mut) g.log('mutation', `A ${a.sp.name} hatchling shows a rare mutation: ${genes.trait}.`, { x: a.x, y: a.y });
+    if (mut && a.tamedBy) g.log('mutation', `A ${a.sp.name} hatchling shows a rare mutation: ${genes.trait}.`, { x: a.x, y: a.y });
   }
   if (a.tamedBy) { const p = g.players.get(a.tamedBy); if (p) p.prog.gain('breeding', 15, g, p); }
 }

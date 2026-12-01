@@ -158,6 +158,12 @@ export class Realm {
     return true;
   }
 
+  /** The clan that owns a structure at this cell, or -1. */
+  ownerAt(x: number, y: number, z: number): number {
+    for (const c of this.civs) if (c.buildings.some((b) => b.x === x && b.y === y && b.z === z && b.kind !== 'crop')) return c.id;
+    return -1;
+  }
+
   // ------------------------------------------------------------------ hooks from Game
   onPlayerJoin(g: Game, p: Player) {
     const L = this.legacy[p.id];

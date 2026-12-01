@@ -31,6 +31,7 @@ export interface Player {
   mount: number | null; online: boolean; deaths: number; look: Appearance; title?: string;
   buffs: Record<string, number>; spawn: [number, number, number]; respawnAt?: number;
   blueprint?: { dx: number; dy: number; dz: number; b: string }[];
+  lastEat?: number;
 }
 export interface Appearance { skin: number; hair: number; outfit: number; body: number }
 export interface Drop3 { id: number; item: string; n: number; x: number; y: number; z: number; t: number }
@@ -200,6 +201,12 @@ export class Game {
       if (p.vz < -2.5 && this.hasSpecial(p, 'glide') && p.input.jump) p.vz = -2.5;
     }
     this.moveBody(p, p.vx * dt, p.vy * dt, 0.28, true);
+    // bodies don't overlap: slide out of creatures (and they nudge you a little)
+    for (const c of this.creatures) {
+      if (c.hp <= 0 || c.sp.flying || c.id === p.mount || Math.abs(c.z - p.z) > 1.5) continue;
+      const dx = p.x - c.x, dy = p.y - c.y, d = Math.hypot(dx, dy), min = c.sp.size * 0.8 + 0.25;
+      if (d < min && d > 0.001) { const push = (min - d); const nx = dx / d * push, ny = dy / d * push; this.moveBody(p, nx * 0.8, ny * 0.8, 0.28, false); c.x -= nx * 0.2; c.y -= ny * 0.2; }
+    }
     // vertical
     const nz = p.z + p.vz * dt;
     const fx = Math.floor(p.x), fy = Math.floor(p.y);
@@ -278,6 +285,8 @@ export class Game {
       const def = DECOR[d];
       if (!def.harvest) continue;
       if (zz === z + 1 && def.solid === false && w.solid(x, y, z) && def.harvest.tool !== 'hand' && !def.tall) continue;
+      const owner = this.realm ? this.realm.ownerAt(x, y, zz) : -1;
+      if (owner === p.civ) { this.toast(p, `The ${def.label.toLowerCase()} belongs to the clan.`); this.fx.push({ kind: 'clink', x, y, z: zz, t: this.t }); return; }
       const pw = this.toolPower(p, def.harvest.tool, 0);
       if (pw <= 0) { this.fx.push({ kind: 'clink', x, y, z: zz, t: this.t }); return; }
       const key = `d${x},${y},${zz}`;
@@ -291,6 +300,7 @@ export class Game {
         else p.prog.gain('gathering', 1, this, p);
         const box = this.containers.get(w.cell(x, y, zz));
         if (box) { for (const st of box) if (st) this.spawnDrop(st.id, st.n, x + 0.5, y + 0.5, zz); this.containers.delete(w.cell(x, y, zz)); }
+        if (owner >= 0 && this.realm) { const civ = this.realm.civs[owner]; civ.buildings = civ.buildings.filter((b) => !(b.x === x && b.y === y && b.z === zz)); civ.relations[p.civ] -= 15; civ.morale = Math.max(0, civ.morale - 5); this.log('raid', `${p.name} tore down a ${def.label.toLowerCase()} of the ${civ.name}.`, { who: p.name, important: true }); }
         const becomes = def.harvest.becomes ? did(def.harvest.becomes) : 0;
         w.setDecor(x, y, zz, becomes);
         if (becomes && DECOR[becomes].growth) this.growth.set(w.cell(x, y, zz), this.day);
@@ -407,8 +417,8 @@ export class Game {
     const s = p.inv[slot]; if (!s) return;
     const def = ITEMS.get(s.id); if (!def) return;
     if (def.food) {
-      if (this.t - p.lastAct < 0.5) return;
-      p.lastAct = this.t;
+      if (this.t - (p.lastEat ?? -9) < 0.5) return;
+      p.lastEat = this.t;
       const k = 1 + p.prog.bonus('food');
       p.hunger = Math.min(100, p.hunger + def.food.hunger * k);
       p.thirst = Math.min(100, p.thirst + (def.food.thirst ?? 0) * k);
@@ -451,6 +461,8 @@ export class Game {
       made++;
     }
     if (made) {
+      p.prog.feats['made_' + r.out[0]] = (p.prog.feats['made_' + r.out[0]] ?? 0) + made;
+      if (r.station) p.prog.feats.made_at_station = 1;
       p.prog.gain(r.station === 'campfire' ? 'cooking' : 'crafting', (2 + r.ins.length) * made, this, p);
       this.fx.push({ kind: 'craft', x: p.x, y: p.y, z: p.z + 1.5, t: this.t, data: r.out[0] });
       this.realm?.onCraft(this, p, r.out[0], made);

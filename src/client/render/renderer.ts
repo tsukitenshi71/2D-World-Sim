@@ -17,7 +17,7 @@ export interface Drawable {
   silhouette?: boolean;                // draw an outline when hidden behind terrain
 }
 export interface Camera { x: number; y: number; z: number; zoom: number }
-export interface LightSrc { sx: number; sy: number; r: number; color: string; i: number }
+export interface LightSrc { sx: number; sy: number; r: number; color: string; i: number; halo: boolean }
 export interface RenderOpts {
   time: number;          // seconds, for animations
   dayLight: number;      // 0 night .. 1 noon
@@ -246,7 +246,7 @@ export class Renderer {
           if (sx < -120 || sx > vw + 120 || sy < -160 || sy > vh + 60) continue;
           if (s.shadow) { b.globalAlpha = 0.32; b.fillStyle = '#1b1220'; b.beginPath(); b.ellipse(sx, sy, s.shadow, s.shadow / 2, 0, 0, Math.PI * 2); b.fill(); b.globalAlpha = 1; }
           s.draw(b, sx, sy, tAnim);
-          if (s.light) this.addLight(sx, sy - 14, s.light.r, s.light.color, s.light.i ?? 1, true);
+          if (s.light) this.addLight(sx, sy - 14, s.light.r, s.light.color, s.light.i ?? 1, true, false);
         }
       }
     }
@@ -324,10 +324,10 @@ export class Renderer {
     }
   }
 
-  addLight(sx: number, sy: number, r: number, color: string, i: number, important = false) {
+  addLight(sx: number, sy: number, r: number, color: string, i: number, important = false, halo = true) {
     if (!important && this.lights.length > 220) return;
     if (sx < -r || sy < -r || sx > this.vw + r || sy > this.vh + r) return;
-    this.lights.push({ sx, sy, r, color, i });
+    this.lights.push({ sx, sy, r, color, i, halo });
   }
 
   lightSprite(color: string): HTMLCanvasElement {
@@ -385,7 +385,7 @@ export class Renderer {
     const l = this.l, vw = this.vw, vh = this.vh;
     const d = o.cutZ !== null ? 0.12 : o.dayLight;
     // ambient: night blue -> day white, warm at sunset
-    const amb = mixColor(mixColor('#202a5a', '#ffffff', d), '#ffb070', o.sunset * 0.55);
+    const amb = mixColor(mixColor(o.cutZ !== null ? '#1c1a2a' : '#34407a', '#ffffff', d), '#ffb070', o.sunset * 0.55);
     const storm = o.weather?.storm ?? 0;
     l.globalCompositeOperation = 'source-over';
     l.fillStyle = storm > 0 ? mixColor(amb, '#40485a', storm * 0.5) : amb;
@@ -404,7 +404,7 @@ export class Renderer {
     // glow halo for bright sources (bloom-ish), stronger at night
     b.globalCompositeOperation = 'lighter';
     for (const s of this.lights) {
-      if (s.r < 24) continue;
+      if (s.r < 24 || !s.halo) continue; // halos only for fires, lava and crystals
       b.globalAlpha = 0.12 * s.i * (0.4 + strength);
       b.drawImage(this.lightSprite(s.color), s.sx - s.r * 0.5, s.sy - s.r * 0.5, s.r, s.r);
     }
@@ -416,7 +416,13 @@ export class Renderer {
       b.globalAlpha = o.sunset * 0.5; b.fillStyle = '#ff8a3a'; b.fillRect(0, 0, vw, vh);
       b.globalAlpha = 1; b.globalCompositeOperation = 'source-over';
     }
-    if (storm > 0 && Math.sin(o.time * 0.7) > 0.995) { b.globalAlpha = 0.6; b.fillStyle = '#e8f0ff'; b.fillRect(0, 0, vw, vh); b.globalAlpha = 1; }
+    if (storm > 0.5) {
+      // lightning: rare, irregular double flicker (~0.1 s)
+      const slot = Math.floor(o.time * 10), seed = Math.floor(o.time / 7);
+      const at = Math.floor(hash2(seed, 3, 99) * 60);
+      const k = slot - seed * 70;
+      if (k === at || k === at + 2) { b.globalAlpha = 0.32 * storm; b.fillStyle = '#e8f0ff'; b.fillRect(0, 0, vw, vh); b.globalAlpha = 1; }
+    }
     const vg = b.createRadialGradient(vw / 2, vh / 2, Math.min(vw, vh) * 0.45, vw / 2, vh / 2, Math.max(vw, vh) * 0.75);
     vg.addColorStop(0, 'rgba(20,10,20,0)'); vg.addColorStop(1, 'rgba(20,10,20,0.38)');
     b.fillStyle = vg; b.fillRect(0, 0, vw, vh);

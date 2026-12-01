@@ -54,7 +54,7 @@ export function tag(ctx: CanvasRenderingContext2D, text: string, x: number, y: n
 export function playerDrawable(at: Atlas, p: Player, me: boolean, gt: number, sprite: string, riding = false): Drawable {
   return {
     x: p.x, y: p.y, z: p.z, shadow: riding ? 0 : 7, silhouette: me,
-    light: me ? { r: 44, color: '#ffc880', i: 0.55 } : undefined,
+    light: me ? { r: 72, color: '#ffc880', i: 0.8 } : undefined,
     draw(ctx, sx, sy, t) {
       if (p.hp <= 0) { ctx.globalAlpha = 0.5; }
       const anim = p.swing > 0 ? 'attack' : p.moving ? 'walk' : 'idle';

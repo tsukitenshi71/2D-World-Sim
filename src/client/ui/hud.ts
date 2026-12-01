@@ -221,7 +221,22 @@ export class Hud {
     const rivals = r.civs.filter((c) => c.id !== civ.id && c.alive).map((c) => civ.intel[c.id].seen >= 0 ? civ.intel[c.id].army : NaN);
     const known = rivals.filter((x) => !isNaN(x));
     const strongest = known.length ? Math.max(...known) : NaN;
-    this.setHtml('#rightcol', `
+    // First steps: guided objectives checked against real state; they vanish once done
+    const has = (id: string, n = 1) => count(p.inv, id) >= n || p.inv.some((st) => st?.id === id && st.n >= n);
+    const steps: [string, string, () => boolean][] = [
+      ['wood', 'Chop a tree for 5 wood (click it with the axe)', () => has('wood', 5) || !!p.prog.feats.made_workbench],
+      ['stone', 'Mine 2 stone (select the pick, hold on rock)', () => has('stone', 2) || !!p.prog.xp.mining || !!p.prog.feats.made_workbench],
+      ['bench', 'Craft something at a workbench (E) — the camp has one', () => !!p.prog.feats.made_at_station],
+      ['food', 'Find food: berries, nuts, or hunt and cook at a campfire', () => p.prog.skillLevel('survival') >= 1 || has('cooked_meat')],
+      ['tame', 'Win a creature\'s trust: feed it its favourite food', () => g.creatures.some((c) => c.tamedBy === p.id)],
+      ['skill', 'Learn a specialization node (K)', () => p.prog.learned.length > 0],
+      ['clan', 'Give surplus to your clan (Inventory → Give)', () => !!p.prog.xp.leading],
+    ];
+    const todo = steps.filter((st) => !p.prog.feats['tut_' + st[0]]);
+    for (const st of todo) if (st[2]()) { p.prog.feats['tut_' + st[0]] = 1; this.toast('✓ ' + st[1].split(' (')[0]); this.audio.sfx('levelup'); }
+    const left = steps.filter((st) => !p.prog.feats['tut_' + st[0]]).slice(0, 3);
+    const tut = left.length ? `<div class="panel"><h3>✦ First steps</h3>${left.map((st, i) => `<div class="qline"><span class="box"></span><span${i ? ' class="small"' : ''}>${st[1]}</span></div>`).join('')}</div>` : '';
+    this.setHtml('#rightcol', tut + `
       <div class="panel"><h3>⚔ The Great War</h3>${r.war?.active ? `<div class="war-days">THE WAR IS ON — ${Math.max(0, Math.ceil(r.war.end - g.day))} days left</div>` : `<div>All clans march in <span class="war-days">${Math.max(0, Math.floor(cd))} days ${Math.floor((cd % 1) * 24)}h</span></div>`}
         <div class="small">Our strength ${Math.round(myPow)} · strongest rival ${isNaN(strongest) ? 'unknown (no scouts)' : '~' + Math.round(strongest)}</div>
         <div class="prog"><i style="width:${Math.min(100, (myPow / Math.max(1, isNaN(strongest) ? myPow : strongest)) * 50)}%"></i></div></div>

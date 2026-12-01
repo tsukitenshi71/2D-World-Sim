@@ -7,7 +7,7 @@ brief:
 channels:
   BH: 1.05
   BL: 0.8
-  BW: 0.42
+  BW: 0.5
   BD: 0.4
   SH: 0.92
   NL: 0.3
@@ -27,12 +27,12 @@ parts:
     space: head
     blend: 0.03
     prims:
-      - ellipsoid: {c: [0, 0.2, -0.1], r: [0.33, 0.27, 0.06], rot: [-0.7, 0, 0]}
+      - ellipsoid: {c: [0, 0.17, -0.08], r: [0.27, 0.21, 0.05], rot: [-0.9, 0, 0]}
   frillrim:
     material: horn
     space: head
     prims:
-      - torus: {c: [0, 0.2, -0.1], R: 0.31, r: 0.025, rot: [0.87, 0, 0]}
+      - torus: {c: [0, 0.17, -0.08], R: 0.25, r: 0.022, rot: [0.67, 0, 0]}
   horns:
     material: horn
     space: head

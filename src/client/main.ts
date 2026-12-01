@@ -216,7 +216,8 @@ function rightClick() {
   const s = session; if (!s?.ready || mode === 'spectator') return;
   const g = s.game, p = g.players.get(s.me); if (!p) return;
   if (mode === 'god') { godTool(false); return; }
-  if (hoverEnt?.kind === 'npc' && !hoverEnt.n.body?.hostile) { hud.openDialog(hoverEnt.n.id); return; }
+  if (hoverEnt?.kind === 'npc' && !hoverEnt.n.body?.hostile) { if (Math.hypot(hoverEnt.n.body!.x - p.x, hoverEnt.n.body!.y - p.y) > 2.5) { setGoal('talk', 0, 0, 0, hoverEnt.n.id); return; } hud.openDialog(hoverEnt.n.id); return; }
+  if (hoverEnt?.kind === 'creature' && Math.hypot(hoverEnt.c.x - p.x, hoverEnt.c.y - p.y) > 2.8 && !(hoverEnt.c.tamedBy === p.id)) { setGoal('tame', 0, 0, 0, hoverEnt.c.id); return; }
   if (hoverEnt?.kind === 'creature') { if (hoverEnt.c.tamedBy === p.id && !p.inv[p.sel]?.id.match(/meat|berr|fern|kibble|grain|reed|tuber/)) hud.open('beasts'); else s.send({ t: 'tame', target: hoverEnt.c.id }); return; }
   const st = p.inv[p.sel];
   const d = st ? ITEMS.get(st.id) : undefined;
@@ -227,11 +228,33 @@ function rightClick() {
     if (box && !d?.places) { hud.chest = box as [number, number, number]; hud.open('chest'); return; }
     if (d?.places) {
       const [x, y, z] = hover.face === 'top' ? [hover.x, hover.y, hover.z + 1] : hover.face === 'left' ? [hover.x, hover.y + 1, hover.z] : [hover.x + 1, hover.y, hover.z];
+      if (!g.inReach(p, x, y, z)) { setGoal('place', x, y, z, undefined, p.sel); return; }
       s.send({ t: 'place', x, y, z, slot: p.sel }); audio.sfx('place'); return;
     }
+    if (!g.inReach(p, hover.x, hover.y, hover.z, 0.5)) { setGoal('interact', hover.x, hover.y, hover.z); return; }
     s.send({ t: 'interact', x: hover.x, y: hover.y, z: hover.z });
   } else interactNearest();
 }
+
+/** Reached a click-to-go goal: act on it. Chopping/mining continues while the target exists. */
+function arrive(s: Session, p: NonNullable<ReturnType<Session['game']['players']['get']>>) {
+  const g = s.game, G = goTo!;
+  switch (G.act) {
+    case 'hit': {
+      const alive = g.world.get(G.x, G.y, G.z) !== 0 || g.world.decorAt(G.x, G.y, G.z + 1) || g.world.decorAt(G.x, G.y, G.z);
+      if (!alive || performance.now() - G.since > 15000) { goTo = null; return; }
+      if (performance.now() - lastGoalHit > 230) { lastGoalHit = performance.now(); s.send({ t: 'hit', x: G.x, y: G.y, z: G.z }); }
+      return;
+    }
+    case 'attack': { const gp = goalPos(g)!; s.send({ t: 'attack', face: Math.atan2(gp.y - p.y, gp.x - p.x) }); if (!mouse.l) goTo = null; return; }
+    case 'place': s.send({ t: 'place', x: G.x, y: G.y, z: G.z, slot: G.slot ?? p.sel }); audio.sfx('place'); break;
+    case 'interact': s.send({ t: 'interact', x: G.x, y: G.y, z: G.z }); break;
+    case 'talk': hud.openDialog(G.ent!); break;
+    case 'tame': s.send({ t: 'tame', target: G.ent! }); break;
+  }
+  goTo = null;
+}
+let lastGoalHit = 0;
 
 function godTool(raise: boolean) {
   const g = session!.game; if (!g.cfg.creativeAllowed || !hover) return;
@@ -248,6 +271,17 @@ function godTool(raise: boolean) {
   if (tool === 4 && raise) w.set(x, y, w.groundAt(x, y) + 1, bid('water'));
 }
 let godSel = 0;
+
+// ------------------------------------------------------------------ click-to-go
+type GoAct = 'hit' | 'attack' | 'place' | 'interact' | 'talk' | 'tame';
+let goTo: { x: number; y: number; z: number; act: GoAct; ent?: number; slot?: number; since: number; lastD: number; stuck: number } | null = null;
+function setGoal(act: GoAct, x: number, y: number, z: number, ent?: number, slot?: number) { goTo = { act, x, y, z, ent, slot, since: performance.now(), lastD: 1e9, stuck: 0 }; }
+function goalPos(g: Session['game']) {
+  if (!goTo) return null;
+  if (goTo.act === 'attack' || goTo.act === 'tame') { const c = g.creatures.find((k) => k.id === goTo!.ent && k.hp > 0); if (c) return { x: c.x, y: c.y, z: c.z, r: c.sp.size + 1.2 }; const n = g.realm?.npcs.find((k) => k.id === goTo!.ent && k.body); if (n?.body) return { x: n.body.x, y: n.body.y, z: n.body.z, r: 1.3 }; return null; }
+  if (goTo.act === 'talk') { const n = g.realm?.npcs.find((k) => k.id === goTo!.ent && k.body); return n?.body ? { x: n.body.x, y: n.body.y, z: n.body.z, r: 2 } : null; }
+  return { x: goTo.x + 0.5, y: goTo.y + 0.5, z: goTo.z, r: 0 };
+}
 
 // ------------------------------------------------------------------ touch controls (mobile browsers)
 const touchMove = { x: 0, y: 0 };
@@ -290,9 +324,21 @@ function frame(s: Session, dt: number, t: number) {
     if (keys.has('a') || keys.has('arrowleft')) sx -= 1;
     if (keys.has('d') || keys.has('arrowright')) sx += 1;
     sx += touchMove.x; sy += touchMove.y;
-    const [dx, dy] = sx || sy ? screenToWorldDir(sx, sy) : [0, 0];
-    const mag = Math.min(1, Math.hypot(sx, sy));
-    s.send({ t: 'input', dx: dx * mag, dy: dy * mag, run: keys.has('shift'), jump: keys.has(' ') });
+    let [dx, dy] = sx || sy ? screenToWorldDir(sx, sy) : [0, 0];
+    let mag = Math.min(1, Math.hypot(sx, sy));
+    if (mag > 0.1) goTo = null;
+    else if (goTo) {
+      const gp = goalPos(g);
+      const reached = gp && (gp.r ? Math.hypot(gp.x - p.x, gp.y - p.y) <= gp.r : g.inReach(p, goTo.x, goTo.y, goTo.z, goTo.act === 'interact' ? 0.5 : -0.4));
+      if (!gp) goTo = null;
+      else if (!reached) {
+        const dd = Math.hypot(gp.x - p.x, gp.y - p.y);
+        goTo.stuck = dd > goTo.lastD - 0.01 ? goTo.stuck + dt : 0; goTo.lastD = Math.min(goTo.lastD, dd);
+        if (goTo.stuck > 1.2) { hud.toast("Can't get there."); goTo = null; }
+        else { dx = (gp.x - p.x) / dd; dy = (gp.y - p.y) / dd; mag = 1; }
+      } else arrive(s, p);
+    }
+    s.send({ t: 'input', dx: dx * mag, dy: dy * mag, run: keys.has('shift'), jump: keys.has(' ') || (!!goTo && goTo.stuck > 0.3) });
     if (p.moving && p.onGround && !p.swimming) { stepT += dt * (p.running ? 1.6 : 1); if (stepT > 0.32) { stepT = 0; audio.sfx('step'); } }
   } else if (p && mode !== 'adventure') s.send({ t: 'input', dx: 0, dy: 0, run: false, jump: false });
   s.update(dt);
@@ -340,11 +386,15 @@ function frame(s: Session, dt: number, t: number) {
   if (p && mouse.l && mode === 'adventure' && !hud.win && t - lastHit > 0.12) {
     lastHit = t;
     const ent = hoverEnt;
+    const reachW = (g.heldItem(p)?.weapon?.reach ?? 1.3);
     if (ent && (ent.kind === 'creature' ? ent.c.tamedBy !== p.id : ent.n.body?.hostile || ent.n.civ !== p.civ)) {
       const ex = ent.kind === 'creature' ? ent.c.x : ent.n.body!.x, ey = ent.kind === 'creature' ? ent.c.y : ent.n.body!.y;
-      s.send({ t: 'attack', face: Math.atan2(ey - p.y, ex - p.x) });
-    } else if (hover && g.inReach(p, hover.x, hover.y, hover.z)) s.send({ t: 'hit', x: hover.x, y: hover.y, z: hover.z });
-    else s.send({ t: 'attack', face: aimFace(p) });
+      const size = ent.kind === 'creature' ? ent.c.sp.size : 0.3;
+      if (Math.hypot(ex - p.x, ey - p.y) > reachW + size + 0.2 && !g.heldItem(p)?.weapon?.ranged) setGoal('attack', 0, 0, 0, ent.kind === 'creature' ? ent.c.id : ent.n.id);
+      else s.send({ t: 'attack', face: Math.atan2(ey - p.y, ex - p.x) });
+    } else if (hover && g.inReach(p, hover.x, hover.y, hover.z)) { goTo = null; s.send({ t: 'hit', x: hover.x, y: hover.y, z: hover.z }); }
+    else if (hover && !goTo) setGoal('hit', hover.x, hover.y, hover.z);
+    else if (!hover) s.send({ t: 'attack', face: aimFace(p) });
   }
   if (mouse.l && mode === 'god' && t - lastHit > 0.15) { lastHit = t; godTool(true); }
   if (mouse.l && mode === 'spectator' && hoverEnt?.kind === 'creature') follow = { kind: 'creature', id: hoverEnt.c.id };
@@ -438,7 +488,10 @@ function hintText(s: Session, p: ReturnType<Session['game']['players']['get']>):
     const dec = g.world.decorAt(hover.x, hover.y, hover.z + 1) || (hover.decor ? g.world.decorAt(hover.x, hover.y, hover.z) : 0);
     const name = dec ? DECOR[dec].label : BLOCKS[g.world.get(hover.x, hover.y, hover.z)].label;
     lines.push(`<div><b>${name}</b></div>`);
-    if (dec && DECOR[dec].harvest) lines.push(`<div><kbd>LMB</kbd>${DECOR[dec].harvest!.tool === 'axe' ? 'chop' : DECOR[dec].harvest!.tool === 'pick' ? 'break' : 'gather'}</div>`);
+    if (!g.inReach(p, hover.x, hover.y, hover.z)) lines.push('<div class="small" style="color:#ffd08a">too far — click to walk there</div>');
+    const ownerC = dec ? g.realm?.ownerAt(hover.x, hover.y, g.world.decorAt(hover.x, hover.y, hover.z + 1) ? hover.z + 1 : hover.z) ?? -1 : -1;
+    if (ownerC >= 0) lines.push(`<div class="small" style="color:${g.realm!.civs[ownerC].color}">${ownerC === p.civ ? 'Your clan\'s structure' : g.realm!.civs[ownerC].name + ' structure — destroying it angers them'}</div>`);
+    else if (dec && DECOR[dec].harvest) lines.push(`<div><kbd>LMB</kbd>${DECOR[dec].harvest!.tool === 'axe' ? 'chop' : DECOR[dec].harvest!.tool === 'pick' ? 'break' : 'gather'}</div>`);
     else lines.push(`<div><kbd>LMB</kbd>${BLOCKS[g.world.get(hover.x, hover.y, hover.z)].tool === 'axe' ? 'chop' : 'dig'}</div>`);
     if (d?.places) lines.push(`<div><kbd>RMB</kbd>place ${d.name}</div>`);
     else if (d?.food) lines.push(`<div><kbd>RMB</kbd>eat ${d.name}</div>`);

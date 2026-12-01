@@ -233,3 +233,12 @@ test('blueprint copies a structure and rebuilds it with real materials', () => {
   assert.equal(count(p.inv, 'planks') < 5, true, 'materials consumed');
 });
 import { bid } from '../src/sim/content.ts';
+
+test("players cannot tear down their own clan's structures", () => {
+  const g = newGame(61);
+  const p = g.addPlayer('a', 'Ayla');
+  const totem = g.realm!.civs[0].buildings.find((b) => b.kind === 'totem')!;
+  p.x = totem.x + 1.5; p.y = totem.y + 0.5; p.z = totem.z;
+  for (let i = 0; i < 40; i++) { g.t += 0.3; g.intent('a', { t: 'hit', x: totem.x, y: totem.y, z: totem.z }); }
+  assert.ok(g.world.decorAt(totem.x, totem.y, totem.z), 'totem still standing');
+});

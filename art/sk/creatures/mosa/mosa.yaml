@@ -1,0 +1,101 @@
+spritekiln: 1
+name: mosa
+kind: character
+size: 128
+directions: 8
+mirror: true
+palette: ../../palettes/seventh.yaml
+camera: {pitch: 30, scale: 0.045, center: [0, 0.2, 0]}
+shadow: null
+brief:
+  summary: an abyss serpent (mosasaur-like) sea reptile, deep blue back, pale belly, four flippers and a crescent tail fin
+  must_keep: [long jaws, flippers, tail fin]
+materials:
+  body: {ramp: mosa}
+  belly: {ramp: raptorb}
+  eye: {ramp: eye, emissive: true, band: 1}
+  mouth: {ramp: mouth, line: false}
+channels:
+  root: [0, 0, 0]
+  wave: 0
+  jaw: 0
+  fl: 0
+bones:
+  b0: {parent: root, pos: "[0.05*sin(wave), 0.15, 0.55]"}
+  b1: {parent: root, pos: "[0.08*sin(wave - 0.8), 0.15, 0.15]"}
+  b2: {parent: root, pos: "[0.14*sin(wave - 1.6), 0.15, -0.3]"}
+  b3: {parent: root, pos: "[0.24*sin(wave - 2.4), 0.15, -0.75]"}
+  b4: {parent: root, pos: "[0.34*sin(wave - 3.2), 0.15, -1.15]"}
+  head: {parent: b0, pos: [0, 0.02, 0.22], rot: "[0, 0.15*sin(wave + 0.8), 0]"}
+  jaw: {parent: head, pos: [0, -0.03, 0], rot: "[jaw*0.6, 0, 0]"}
+  fin_L: {parent: b1, pos: "[0.17, -0.02, 0.05]", rot: "[0, 0, -0.4 + fl*0.5]"}
+  rfin_L: {parent: b2, pos: "[0.14, -0.02, 0.0]", rot: "[0, 0, -0.4 - fl*0.4]"}
+  tail: {parent: b4, rot: "[0, 0.4*sin(wave - 3.6), 0]"}
+parts:
+  body:
+    material: body
+    blend: 0.1
+    prims:
+      - cone: {a: "@b0", b: "@b1", r: [0.15, 0.19]}
+      - cone: {a: "@b1", b: "@b2", r: [0.19, 0.15]}
+      - cone: {a: "@b2", b: "@b3", r: [0.15, 0.09]}
+      - cone: {a: "@b3", b: "@b4", r: [0.09, 0.04]}
+  belly:
+    material: belly
+    blend: 0.04
+    prims:
+      - cone: {a: "@b0", b: "@b2", r: [0.1, 0.11]}
+  head:
+    material: body
+    space: head
+    blend: 0.05
+    prims:
+      - ellipsoid: {c: [0, 0.02, 0.1], r: [0.11, 0.08, 0.2]}
+      - ellipsoid: {c: [0, 0.0, 0.3], r: [0.07, 0.05, 0.14]}
+  jaw:
+    material: belly
+    space: jaw
+    prims:
+      - ellipsoid: {c: [0, -0.04, 0.22], r: [0.07, 0.03, 0.2]}
+  eye_L:
+    material: eye
+    space: head
+    prims:
+      - sphere: {c: [0.08, 0.05, 0.12], r: 0.02}
+  flipper_L:
+    material: body
+    space: fin_L
+    prims:
+      - ellipsoid: {c: [0.14, 0, -0.04], r: [0.16, 0.02, 0.07]}
+  rflipper_L:
+    material: body
+    space: rfin_L
+    prims:
+      - ellipsoid: {c: [0.11, 0, -0.03], r: [0.12, 0.02, 0.05]}
+  fluke:
+    material: body
+    space: tail
+    prims:
+      - ellipsoid: {c: [0, 0.1, -0.06], r: [0.02, 0.16, 0.08], rot: [-0.5, 0, 0]}
+      - ellipsoid: {c: [0, -0.06, -0.04], r: [0.02, 0.1, 0.06], rot: [0.5, 0, 0]}
+animations:
+  idle:
+    frames: 6
+    ms: 160
+    channels:
+      wave: "p"
+      fl: "0.4*sin(p)"
+  walk:
+    frames: 8
+    ms: 90
+    channels:
+      wave: "p"
+      fl: "0.8*sin(p)"
+  attack:
+    loop: false
+    keys:
+      - {ms: 120, set: {jaw: 0.3, wave: 0}}
+      - {ms: 160, event: windup, set: {jaw: 1.0, wave: -0.6, root: [0, 0, -0.15]}}
+      - {ms: 70, set: {jaw: 1.0, wave: 0.5, root: [0, 0.05, 0.35]}}
+      - {ms: 110, event: hit, set: {jaw: 0.0, wave: 0.8, root: [0, 0.03, 0.4]}}
+      - {ms: 150, set: {jaw: 0.2, wave: 0.2, root: [0, 0, 0.15]}}

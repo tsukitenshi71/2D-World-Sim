@@ -76,7 +76,7 @@ export function playerDrawable(at: Atlas, p: Player, me: boolean, gt: number, sp
 export function creatureDrawable(at: Atlas, c: Creature, gt: number, myId: string, selected: boolean): Drawable {
   const baby = c.age < c.sp.adultDays;
   return {
-    x: c.x, y: c.y, z: c.z, shadow: Math.max(5, c.sp.size * 22) * (baby ? 0.6 : 1),
+    x: c.x, y: c.y, z: c.z, shadow: c.sp.flying || c.sp.aquatic ? 0 : Math.max(5, c.sp.size * 22) * (baby ? 0.6 : 1),
     light: c.sp.boss ? { r: 70, color: '#ff6a20', i: 0.7 } : undefined,
     draw(ctx, sx, sy, t) {
       const dead = c.hp <= 0;
@@ -88,6 +88,12 @@ export function creatureDrawable(at: Atlas, c: Creature, gt: number, myId: strin
       if (baby) {
         ctx.save(); ctx.translate(Math.round(sx), Math.round(sy)); ctx.scale(flip ? -0.6 : 0.6, 0.6);
         ctx.drawImage(f.img, f.x, f.y, f.w, f.h, -f.ax, -f.ay, f.w, f.h); ctx.restore();
+      } else if (c.sp.aquatic) {
+        // swims low: only the back, head and fin break the surface
+        ctx.save(); ctx.beginPath(); ctx.rect(sx - 90, sy - 140, 180, 136); ctx.clip();
+        draw(ctx, f, sx, sy + 6, flip); if (c.hurt > 0) hurtFlash(ctx, f, sx, sy + 6, flip);
+        ctx.restore();
+        ctx.fillStyle = 'rgba(228,248,255,0.55)'; ctx.fillRect(Math.round(sx - 14), Math.round(sy - 4), 28, 1);
       } else {
         draw(ctx, f, sx, sy, flip);
         if (c.hurt > 0) hurtFlash(ctx, f, sx, sy, flip);

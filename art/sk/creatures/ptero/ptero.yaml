@@ -1,0 +1,96 @@
+spritekiln: 1
+name: ptero
+kind: character
+size: 96
+directions: 8
+mirror: true
+palette: ../../palettes/seventh.yaml
+camera: {pitch: 30, scale: 0.05, center: [0, 0.9, 0]}
+shadow: null
+brief:
+  summary: a skyfin pteranodon, violet-grey body, long backswept crest, rust membrane wings, long toothless beak
+  must_keep: [long crest, membrane wings, long beak]
+  simplify: [no fingers on the wing]
+materials:
+  body: {ramp: ptero}
+  wing: {ramp: pterow, two_sided: true}
+  beak: {ramp: bone, bands: [2, 5]}
+  eye: {ramp: eye, emissive: true, band: 1}
+channels:
+  root: [0, 0, 0]
+  bob: 0
+  flap: 0
+  fold: 0
+  pitch: 0
+  head_pitch: 0
+bones:
+  body: {parent: root, pos: "[0, 0.9 + bob, 0]", rot: "[pitch, 0, 0]"}
+  head: {parent: body, pos: [0, 0.08, 0.32], rot: "[0.1 + head_pitch, 0, 0]"}
+  sh_L: {parent: body, pos: [0.08, 0.04, 0.1]}
+  elbow_L: {parent: body, pos: "[0.5 - fold*0.25, 0.04 + flap*0.25, 0.05]"}
+  tip_L: {parent: body, pos: "[1.05 - fold*0.6, 0.02 + flap*0.55, -0.15 - fold*0.1]"}
+  hip_L: {parent: body, pos: [0.06, -0.02, -0.22]}
+  trail_L: {parent: body, pos: "[0.55 - fold*0.3, flap*0.32, -0.42]"}
+  trail2_L: {parent: body, pos: "[0.25 - fold*0.1, flap*0.12, -0.36]"}
+parts:
+  body:
+    material: body
+    space: body
+    blend: 0.06
+    prims:
+      - ellipsoid: {c: [0, 0, 0], r: [0.1, 0.09, 0.26]}
+      - ellipsoid: {c: [0, 0.03, 0.2], r: [0.07, 0.07, 0.1]}
+  head:
+    material: body
+    space: head
+    blend: 0.04
+    prims:
+      - ellipsoid: {c: [0, 0, 0], r: [0.06, 0.06, 0.08]}
+      - cone: {a: [0, 0.03, -0.02], b: [0, 0.12, -0.36], r: [0.04, 0.008]}
+  beak:
+    material: beak
+    space: head
+    prims:
+      - cone: {a: [0, -0.01, 0.05], b: [0, -0.03, 0.42], r: [0.035, 0.006]}
+  eye_L:
+    material: eye
+    space: head
+    prims:
+      - sphere: {c: [0.05, 0.02, 0.03], r: 0.016}
+  wing_L:
+    material: wing
+    prims:
+      - tri: {a: "@sh_L", b: "@elbow_L", c: "@trail2_L", th: 0.02}
+      - tri: {a: "@sh_L", b: "@trail2_L", c: "@hip_L", th: 0.02}
+      - tri: {a: "@elbow_L", b: "@trail_L", c: "@trail2_L", th: 0.02}
+      - tri: {a: "@elbow_L", b: "@tip_L", c: "@trail_L", th: 0.02}
+  arm_L:
+    material: body
+    blend: 0.02
+    prims:
+      - cone: {a: "@sh_L", b: "@elbow_L", r: [0.035, 0.022]}
+      - cone: {a: "@elbow_L", b: "@tip_L", r: [0.022, 0.008]}
+animations:
+  idle:
+    frames: 8
+    ms: 120
+    channels:
+      flap: "0.15*sin(p)"
+      bob: "0.03*sin(p - 1)"
+      head_pitch: "0.05*sin(p)"
+  walk:
+    frames: 6
+    ms: 90
+    events: {0: flap}
+    channels:
+      flap: "0.9*sin(p)"
+      fold: "0.25*pos(-sin(p))"
+      bob: "-0.06*sin(p)"
+  attack:
+    loop: false
+    keys:
+      - {ms: 120, set: {flap: 0.8, pitch: -0.2}}
+      - {ms: 150, event: windup, set: {flap: 1.0, fold: 0.0, pitch: -0.35, head_pitch: -0.3}}
+      - {ms: 70, set: {flap: -0.4, fold: 0.6, pitch: 0.5, head_pitch: 0.4, root: [0, -0.2, 0.25]}}
+      - {ms: 110, event: hit, set: {flap: -0.2, fold: 0.5, pitch: 0.4, head_pitch: 0.5, root: [0, -0.25, 0.3]}}
+      - {ms: 140, set: {flap: 0.5, fold: 0.1, pitch: 0.0, root: [0, 0, 0.1]}}

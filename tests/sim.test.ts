@@ -174,3 +174,19 @@ test('active abilities have real effects and cooldowns', () => {
   g.intent('a', { t: 'ability', id: 'taunt' });
   assert.equal(c.target, 'a');
 });
+
+test('dungeon gate opens a multi-room complex with guardians and a boss', () => {
+  for (const seed of [3, 5, 8, 13]) {
+    const g = newGame(seed, 128);
+    const gate = g.world.meta.pois.find((q) => q.kind === 'dungeon');
+    if (!gate) continue;
+    const p = g.addPlayer('a', 'Ayla');
+    const before = g.creatures.length;
+    g.realm!.enterDungeon(g, p, gate.x, gate.y, gate.z);
+    assert.ok(g.creatures.some((c) => c.sp.id === 'matriarch'), 'boss spawned');
+    assert.ok(g.creatures.length > before + 1, 'guardians spawned');
+    assert.ok(g.drops.length > 0, 'loot placed');
+    return;
+  }
+  assert.fail('no dungeon gate in test seeds');
+});

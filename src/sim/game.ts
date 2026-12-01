@@ -639,7 +639,7 @@ export class Game {
 
   hatchEgg(p: Player, slot: number) {
     const s = p.inv[slot]!; const spid = s.id.replace('egg_', '');
-    const map: Record<string, string> = { trike: 'trike', stego: 'stego', raptor: 'raptor', ptero: 'compy' };
+    const map: Record<string, string> = { trike: 'trike', stego: 'stego', raptor: 'raptor', ptero: 'ptero' };
     const sid = map[spid] ?? spid;
     if (!this.nearStation(p, 'campfire')) { this.toast(p, 'Eggs need the warmth of a campfire to hatch.'); return; }
     s.n--; if (s.n <= 0) p.inv[slot] = null;

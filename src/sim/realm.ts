@@ -196,25 +196,61 @@ export class Realm {
     if (all.length === 1) { const c = g.calendar(); const toMorning = ((30 - c.hour) % 24) / 24 * g.cfg.dayLengthSec; g.t += toMorning; this.lastHour = -1; g.log('sleep', 'You sleep until dawn.'); }
   }
   enterDungeon(g: Game, p: Player, x: number, y: number, z: number) {
-    // the gate opens into a carved cavern below; guardians spawn inside
     const w = g.world;
     const poi = w.meta.pois.find((q) => q.kind === 'dungeon' && Math.abs(q.x - x) < 2 && Math.abs(q.y - y) < 2);
     if (!poi || (poi as { opened?: boolean }).opened) { g.toast(p, 'The way below is open.'); return; }
     (poi as { opened?: boolean }).opened = true;
-    const bottom = Math.max(4, z - 8);
-    for (let dz = 0; dz < 9; dz++) for (let dy = -1 - Math.floor(dz / 2); dy <= 1 + Math.floor(dz / 2); dy++) for (let dx = -1 - Math.floor(dz / 2); dx <= 1 + Math.floor(dz / 2); dx++) {
-      const zz = z - dz; if (zz < bottom) continue;
-      if (w.inside(x + dx, y + dy) && w.get(x + dx, y + dy, zz) !== bid('bedrock')) w.set(x + dx, y + dy, zz, AIR);
+    const r = new Rng(w.meta.seed ^ (x * 73856093) ^ (y * 19349663));
+    const bed = bid('bedrock'), AIRB = AIR;
+    const carve = (cx: number, cy: number, cz: number, rad: number, hgt: number) => {
+      for (let dz = 0; dz < hgt; dz++) for (let dy = -rad; dy <= rad; dy++) for (let dx = -rad; dx <= rad; dx++) {
+        if (dx * dx + dy * dy > rad * rad + rad) continue;
+        const xx = cx + dx, yy = cy + dy, zz = cz + dz;
+        if (!w.inside(xx, yy) || zz < 2 || zz >= w.H) continue;
+        if (w.get(xx, yy, zz) !== bed) { w.set(xx, yy, zz, AIRB); w.setDecor(xx, yy, zz, 0); }
+      }
+    };
+    // a descending stair shaft from the gate
+    const depth = Math.max(5, z - 10);
+    let cx = x, cy = y, cz = z;
+    while (cz > depth) { carve(cx, cy, cz, 1, 3); cz--; cx += r.chance(0.5) ? 1 : 0; cy += r.chance(0.5) ? 0 : 1; }
+    // rooms joined by winding tunnels
+    const rooms: { x: number; y: number; z: number; rad: number; kind: string }[] = [];
+    const kinds = ['crystal', 'fungus', 'bones', 'lava', 'guard', 'cache', 'guard'];
+    let px = cx, py = cy;
+    for (let i = 0; i < 6; i++) {
+      const a = r.next() * Math.PI * 2, d = 8 + r.int(5);
+      let nx = Math.round(px + Math.cos(a) * d), ny = Math.round(py + Math.sin(a) * d);
+      nx = Math.max(6, Math.min(w.W - 7, nx)); ny = Math.max(6, Math.min(w.D - 7, ny));
+      // tunnel
+      const steps = Math.max(Math.abs(nx - px), Math.abs(ny - py));
+      for (let k = 0; k <= steps; k++) carve(Math.round(px + (nx - px) * k / steps), Math.round(py + (ny - py) * k / steps), depth, 1, 3);
+      const rad = i === 5 ? 6 : 3 + r.int(2);
+      carve(nx, ny, depth, rad, i === 5 ? 6 : 4);
+      rooms.push({ x: nx, y: ny, z: depth, rad, kind: i === 5 ? 'boss' : kinds[r.int(kinds.length)] });
+      px = nx; py = ny;
     }
-    // chamber with crystals and a hoard
-    for (let dy = -5; dy <= 5; dy++) for (let dx = -5; dx <= 5; dx++) for (let dz = 0; dz < 4; dz++) if (Math.hypot(dx, dy) < 5.5 && w.inside(x + dx, y + dy)) w.set(x + dx, y + dy, bottom + dz, AIR);
-    for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2; w.setDecor(Math.round(x + Math.cos(a) * 4.5), Math.round(y + Math.sin(a) * 4.5), bottom, did('crystal_cluster'), k % 2); }
-    w.setDecor(x, y, bottom, did('chest'));
-    g.spawnDrop('relic_shard', 3, x + 0.5, y + 0.5, bottom); g.spawnDrop(this.rng.pick(['egg_raptor', 'egg_trike', 'egg_stego']), 1, x + 0.5, y + 1.5, bottom); g.spawnDrop('obsidian', 4, x + 1.5, y + 0.5, bottom);
-    g.log('history', `${p.name} broke the seal of ${poi.name}. Something stirs below.`, { important: true, who: p.name, x, y });
+    w.recalcAllTops();
+    const floor = (xx: number, yy: number) => { for (let zz = depth; zz > 1; zz--) if (w.solid(xx, yy, zz - 1)) return zz; return depth; };
+    const spot = (rm: { x: number; y: number; rad: number }) => { const a = r.next() * Math.PI * 2, d = r.next() * (rm.rad - 1); return [Math.round(rm.x + Math.cos(a) * d), Math.round(rm.y + Math.sin(a) * d)] as const; };
+    const loot = ['relic_shard', 'amber', 'crystal', 'obsidian', 'gold_ore', 'leather', 'scale', 'treasure_map', 'fang_dagger', 'bone_helm', 'night_eye', 'egg_raptor', 'egg_stego', 'egg_ptero'];
+    for (const rm of rooms) {
+      for (let k = 0; k < rm.rad * 2; k++) {
+        const [sx, sy] = spot(rm), fz = floor(sx, sy);
+        const deco = rm.kind === 'crystal' ? 'crystal_cluster' : rm.kind === 'fungus' ? 'mushroom' : rm.kind === 'bones' ? 'bones' : r.chance(0.5) ? 'pebbles' : 'mushroom';
+        if (!w.decorAt(sx, sy, fz)) w.setDecor(sx, sy, fz, did(deco), r.int(3));
+      }
+      if (rm.kind === 'lava') for (let k = 0; k < 5; k++) { const [sx, sy] = spot(rm); w.set(sx, sy, floor(sx, sy) - 1, bid('lava')); }
+      if (rm.kind === 'cache' || rm.kind === 'boss') {
+        const [sx, sy] = spot(rm); w.setDecor(sx, sy, floor(sx, sy), did('chest'));
+        for (let k = 0; k < (rm.kind === 'boss' ? 5 : 3); k++) g.spawnDrop(r.pick(loot), 1 + r.int(2), sx + 0.5 + r.next(), sy + 0.5 + r.next(), floor(sx, sy));
+      }
+      if (rm.kind === 'guard') for (let k = 0; k < 2 + r.int(2); k++) { const [sx, sy] = spot(rm); const c = spawnCreature(g, speciesById.get(r.pick(['raptor', 'raptor', 'ankylo']))!, sx + 0.5, sy + 0.5, floor(sx, sy), true); c.genes.trait = 'fierce'; c.lair = [c.x, c.y, c.z]; }
+      if (rm.kind === 'boss') { const b = spawnCreature(g, speciesById.get('matriarch')!, rm.x + 0.5, rm.y + 0.5, floor(rm.x, rm.y), true); b.name = 'The Herd Matriarch'; b.lair = [b.x, b.y, b.z]; b.phase = 1; }
+      for (let k = 0; k < 2; k++) { const [sx, sy] = spot(rm); if (!w.decorAt(sx, sy, floor(sx, sy))) w.setDecor(sx, sy, floor(sx, sy), did('torch')); }
+    }
+    g.log('history', `${p.name} broke the seal of ${poi.name}. Six chambers wind into the dark — and something old wakes.`, { important: true, who: p.name, x, y });
     p.prog.gain('exploring', 60, g, p);
-    // guardians
-    for (let i = 0; i < 3; i++) { const c = spawnCreature(g, speciesById.get('raptor')!, x + 2 + i * 0.6, y - 2, bottom, true); c.genes.trait = 'fierce'; c.state = 'idle'; }
   }
   shrine(g: Game, p: Player, x: number, y: number, _z: number) {
     const poi = g.world.meta.pois.find((q) => q.kind === 'ruin' && Math.abs(q.x - x) < 3 && Math.abs(q.y - y) < 3);

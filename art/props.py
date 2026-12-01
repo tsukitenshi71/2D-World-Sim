@@ -49,7 +49,18 @@ def shade_poly(cv, pts, ramp, base, grad=0.0, tex=None, seed=1):
     cv.polygon(pts, fn=fn)
 
 def thatch_tex(seed):
-    return lambda x, y: (math.sin(x * 1.7 + vnoise(x * 0.3, y * 0.3, 1, seed) * 4) * 0.08 + (rnd(seed, x, y) - 0.5) * 0.18 - (0.12 if (y + int(vnoise(x * 0.2, 0, 1, seed) * 4)) % 5 == 0 else 0))
+    """Bundled straw: rows of short diagonal strands with a dark gap under each row."""
+    def f(x, y):
+        row = (y + int(vnoise(x * 0.15, 0, 1, seed) * 3)) // 4
+        local = (y + int(vnoise(x * 0.15, 0, 1, seed) * 3)) % 4
+        strand = ((x + row * 2 + y) % 3 == 0)
+        v = (0.1 if strand else -0.02) + (rnd(seed, x // 2, row) - 0.5) * 0.14
+        if local == 3:
+            v -= 0.28
+        elif local == 0:
+            v += 0.08
+        return v
+    return f
 
 def ground_shadow(cv, cx, cy, rx, ry):
     for y in range(int(cy - ry), int(cy + ry) + 1):
@@ -59,58 +70,58 @@ def ground_shadow(cv, cx, cy, rx, ry):
 
 # ---------------------------------------------------------------------- dwellings
 def hut(seed=1):
-    """Hide-and-thatch dome hut (2x2): curved roof, ragged eaves, bone ornaments, dark doorway, red handprint."""
-    random.seed(seed); W, H = 72, 70; cv = Canvas(W, H); cx, cy = 36, 58
-    ground_shadow(cv, cx + 2, cy, 30, 12)
-    # back wall poles
-    for u in (-0.9, -0.3, 0.3, 0.9):
-        x, y = iso_pt(cx, cy, u, -0.95)
-        post(cv, int(x), int(y), int(y) - 18, 2, DWOOD)
-    # dome roof: half ellipsoid, thatch texture, lit upper-left
-    rcx, rcy, rx, ry = cx, cy - 22, 31, 24
-    for y in range(int(rcy - ry), int(cy - 6)):
-        for x in range(int(rcx - rx - 2), int(rcx + rx + 3)):
-            dx, dy = (x + 0.5 - rcx) / rx, (y + 0.5 - rcy) / ry
-            rag = (vnoise(x * 0.5, 0, 1, seed) - 0.5) * 0.12
-            if dy > 0.42 + rag:
-                continue
-            if dx * dx + dy * dy > 1 + rag:
-                continue
-            nz = math.sqrt(max(0, 1 - dx * dx - dy * dy))
-            v = 0.48 + (-(dx * LX + dy * LY) * 0.45) + nz * 0.15 + thatch_tex(seed)(x, y)
-            cv.px(x, y, q(THATCH, v))
-    # hide patches sewn on the roof
-    for (px_, py_, w, h) in ((-14, -30, 12, 8), (6, -36, 10, 7), (12, -24, 9, 7)):
-        for y in range(h):
-            for x in range(w):
-                X, Y = rcx + px_ + x, cy + py_ + y
-                if cv.opaque(X, Y) and rnd(seed, x, y) > 0.06:
-                    cv.px(X, Y, q(HIDE, 0.45 + (1 - y / h) * 0.3 - x / w * 0.15))
-        for x in range(0, w, 3):
-            cv.px(rcx + px_ + x, cy + py_ - 1, q(DWOOD, 0.3))
-    # ragged eave fringe
-    for x in range(int(rcx - rx), int(rcx + rx)):
-        yy = int(rcy + ry * (0.42 + (vnoise(x * 0.5, 0, 1, seed) - 0.5) * 0.12) * math.sqrt(max(0, 1 - ((x + 0.5 - rcx) / rx) ** 2)) + 1)
-        for k in range(random.randint(1, 4)):
-            cv.px(x, yy + k, q(THATCH, 0.3 - k * 0.05))
-    # doorway (front-left face) with hide flap
-    dx0, dy0 = cx - 10, cy - 14
-    cv.polygon([(dx0, dy0 + 14), (dx0, dy0 + 2), (dx0 + 4, dy0 - 2), (dx0 + 9, dy0), (dx0 + 10, dy0 + 12)], c=hexc('#140a0c'))
-    cv.polygon([(dx0 + 6, dy0), (dx0 + 10, dy0 + 1), (dx0 + 11, dy0 + 12), (dx0 + 7, dy0 + 11)], fn=lambda x, y: q(HIDE, 0.55 - (y - dy0) * 0.02))
-    post(cv, dx0 - 1, dy0 + 14, dy0 - 3, 2, DWOOD); post(cv, dx0 + 11, dy0 + 13, dy0 - 1, 2, DWOOD)
-    # front poles
-    for u in (-0.95, 0.95):
-        x, y = iso_pt(cx, cy, 0.95, u)
-        post(cv, int(x), int(y), int(y) - 14, 2, DWOOD)
-    # ochre handprint on the hide + bone horns on top
-    hx, hy = rcx + 10, cy - 30
-    for (ox, oy) in ((0, 0), (1, 0), (0, 1), (1, 1), (-1, -1), (0, -2), (1, -2), (2, -1), (2, 0)):
-        cv.px(hx + ox, hy + oy, OCHRE[3])
-    for k in (-1, 1):
-        cv.line(rcx + k * 3, rcy - ry + 2, rcx + k * 10, rcy - ry - 8, q(BONE, 0.8))
-        cv.line(rcx + k * 10, rcy - ry - 8, rcx + k * 12, rcy - ry - 12, q(BONE, 0.95))
-    cv.ellipse(rcx, rcy - ry + 1, 3, 2, None, fn=lambda x, y, a, b: q(BONE, 0.7 - a * 0.2))
-    cv.px(rcx - 1, rcy - ry + 1, INK); cv.px(rcx + 1, rcy - ry + 1, INK)
+    """Hide tent (2x2): crossed poles, stitched hide panels lit from the upper left, an open glowing doorway,
+    ochre paint, a fringe of fur at the hem and bone charms."""
+    random.seed(seed); W, H = 72, 82; cv = Canvas(W, H); cx, cy = 36, 70
+    ground_shadow(cv, cx + 3, cy, 30, 12)
+    apex = (cx + 1, 12)
+    base = [iso_pt(cx, cy, u, v) for u, v in ((-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0))]
+    # back poles poking above the apex
+    for k in (-1, 0, 1):
+        cv.line(apex[0] + k * 2, apex[1] + 2, apex[0] + k * 6 - 1, apex[1] - 9, q(DWOOD, 0.55 + k * 0.1), w=1)
+    # two visible faces: left (lit) and right (shade); panels with seams
+    faces = [(base[3], base[2], 0.68, -0.012), (base[2], base[1], 0.38, 0.0)]
+    for (a, b, lv, grad) in faces:
+        def fn(x, y, a=a, b=b, lv=lv):
+            t = (y - apex[1]) / max(1, a[1] - apex[1])
+            v = lv + (1 - t) * 0.12 + (rnd(seed, x, y) - 0.5) * 0.06
+            # vertical panel seams radiating from the apex
+            ang = math.atan2(x - apex[0], y - apex[1])
+            if abs((ang * 9) % 1 - 0.5) < 0.05:
+                v -= 0.22
+            if (y + x // 3) % 7 == 0 and abs((ang * 9) % 1 - 0.5) < 0.12:
+                v -= 0.12  # stitches
+            return q(HIDE, v)
+        cv.polygon([apex, a, b], fn=fn)
+    # doorway on the lit face, warm interior glow
+    dl = iso_pt(cx, cy, -0.35, 1.0); dr = iso_pt(cx, cy, 0.35, 1.0)
+    dtop = (cx - 0, cy - 30)
+    cv.polygon([dtop, dl, dr], fn=lambda x, y: hexc('#ffb860') if y > dl[1] - 6 and abs(x - (dl[0] + dr[0]) / 2) < 4 else hexc('#6a2a12') if y > dtop[1] + 10 else hexc('#2a120c'))
+    # rolled-back flap
+    cv.polygon([dtop, (dl[0] - 1, dl[1]), (dl[0] - 5, dl[1] - 2), (dtop[0] - 4, dtop[1] + 6)], fn=lambda x, y: q(HIDE, 0.82))
+    # ochre sun painting and handprints
+    sx, sy = iso_pt(cx, cy, 0.55, 0.2, 26)
+    cv.ellipse(sx, sy, 3.5, 3.5, None, fn=lambda x, y, a, b: OCHRE[3] if a * a + b * b < 0.5 else OCHRE[1])
+    for k in range(8):
+        a = k / 8 * math.pi * 2
+        cv.px(round(sx + math.cos(a) * 5.5), round(sy + math.sin(a) * 5.5), OCHRE[2])
+    for (ox, oy) in ((0, 0), (1, 0), (0, 1), (1, 1), (-1, -1), (0, -2), (1, -2), (2, -1)):
+        cv.px(cx - 13 + ox, cy - 16 + oy, OCHRE[3])
+    # fur hem
+    for i in range(80):
+        t = i / 80
+        p0, p1 = (base[3], base[2]) if t < 0.5 else (base[2], base[1])
+        tt = (t * 2) % 1
+        x, y = p0[0] + (p1[0] - p0[0]) * tt, p0[1] + (p1[1] - p0[1]) * tt
+        if abs(x - (dl[0] + dr[0]) / 2) < 6 and y > cy - 4:
+            continue
+        for k in range(random.randint(1, 3)):
+            cv.px(round(x), round(y) - k, q(R('#1a1210', '#3a2a22', '#5a4434', '#7a604a'), 0.3 + k * 0.25))
+    # bone charms hanging from the apex
+    for k, (ox, ln) in enumerate(((-6, 12), (5, 16))):
+        x0, y0 = apex[0] + ox // 3, apex[1] + 6
+        cv.line(x0, y0, apex[0] + ox, y0 + ln, q(HIDE, 0.3))
+        cv.ellipse(apex[0] + ox, y0 + ln + 2, 1.6, 2.2, None, fn=lambda x, y, a, b: q(BONE, 0.85 - b * 0.2))
     cv.outline(INK)
     return cv, cx, cy
 

@@ -43,13 +43,14 @@ export function spawnAround(g: Game, sid: string | null, x: number, y: number, z
     const cx = Math.floor(x + Math.cos(a) * d), cy = Math.floor(y + Math.sin(a) * d);
     if (!w.inside(cx, cy)) continue;
     const gz = w.groundAt(cx, cy);
-    if (gz < 0 || w.liquid(cx, cy, gz + 1)) continue;
+    const wet = w.liquid(cx, cy, gz + 1) === 'water' && w.liquid(cx, cy, gz + 2) === 'water';
+    if (gz < 0) continue;
     const biome = w.biomeAt(cx, cy);
     let sp: Species | undefined;
     if (sid) sp = speciesById.get(sid);
     else {
       const night = g.daylight() < 0.25;
-      const opts = SPECIES.filter((s) => s.rarity > 0 && s.habitat.includes(biome as Biome) && (!s.night || night));
+      const opts = SPECIES.filter((s) => s.rarity > 0 && s.habitat.includes(biome as Biome) && (!s.night || night) && (!!s.aquatic === wet));
       const tot = opts.reduce((t, s) => t + s.rarity, 0);
       let r = g.rng.next() * tot;
       for (const s of opts) { r -= s.rarity; if (r <= 0) { sp = s; break; } }
@@ -60,6 +61,7 @@ export function spawnAround(g: Game, sid: string | null, x: number, y: number, z
       }
     }
     if (!sp) return null;
+    if (sid && !!sp.aquatic !== wet) continue;
     if (!sid && sp.temper === 'aggressive' && Math.hypot(cx - g.world.meta.spawn[0], cy - g.world.meta.spawn[1]) < 28) continue; // camp safety
     const n = here && !group ? 1 : sp.groupSize[0] + g.rng.int(sp.groupSize[1] - sp.groupSize[0] + 1);
     const herd = g.nextId;
@@ -67,7 +69,7 @@ export function spawnAround(g: Game, sid: string | null, x: number, y: number, z
     for (let i = 0; i < n; i++) {
       const ox = cx + 0.5 + (i % 3) * 0.9 - 0.9, oy = cy + 0.5 + Math.floor(i / 3) * 0.9;
       if (!w.inside(Math.floor(ox), Math.floor(oy))) continue;
-      const oz = w.groundAt(Math.floor(ox), Math.floor(oy)) + 1;
+      const oz = w.groundAt(Math.floor(ox), Math.floor(oy)) + 1 + (sp.flying ? 3.5 : 0);
       const c = spawnCreature(g, sp, ox, oy, oz, here && !group ? false : g.rng.chance(0.85));
       c.herd = herd; c.leader = i === 0;
       first = first ?? c;
@@ -303,9 +305,28 @@ function act(g: Game, c: Creature, players: Player[], dt: number) {
   // knockback
   c.vx += c.kx; c.vy += c.ky; c.kx *= 0.8; c.ky *= 0.8;
   const ox = c.x, oy = c.y;
-  const swim = c.sp.aquatic || c.sp.flying;
+  const w = g.world;
+  if (c.sp.flying) {
+    // fliers ignore terrain: cruise above the canopy, land when idle
+    const nx = c.x + c.vx * dt, ny = c.y + c.vy * dt;
+    if (w.inside(Math.floor(nx), Math.floor(ny))) { c.x = nx; c.y = ny; }
+    const ground = w.surface(Math.floor(c.x), Math.floor(c.y)) + 1;
+    const want = c.state === 'idle' || c.state === 'sleep' ? ground : c.state === 'attack' ? ground + 0.8 : ground + 3.5 + Math.sin(g.t * 0.8 + c.id) * 0.6;
+    c.z += Math.max(-3 * dt, Math.min(3 * dt, want - c.z));
+    c.anim = c.anim === 'attack' && g.t - c.animT < c.sp.atkMs / 1000 ? 'attack' : c.z > ground + 0.5 ? 'walk' : 'idle';
+    return;
+  }
+  if (c.sp.aquatic) {
+    const nx = c.x + c.vx * dt, ny = c.y + c.vy * dt;
+    const sz = w.surface(Math.floor(nx), Math.floor(ny));
+    if (w.liquid(Math.floor(nx), Math.floor(ny), sz) === 'water' && w.liquid(Math.floor(nx), Math.floor(ny), sz - 1) === 'water') { c.x = nx; c.y = ny; c.z = sz + 0.2; }
+    else { c.goal = null; c.vx = -c.vx; c.vy = -c.vy; }
+    c.kx *= 0.5; c.ky *= 0.5;
+    if (c.anim !== 'attack' || g.t - c.animT > c.sp.atkMs / 1000) c.anim = Math.hypot(c.vx, c.vy) > 0.3 ? 'walk' : 'idle';
+    return;
+  }
   g.moveBody(c, c.vx * dt, c.vy * dt, Math.min(0.45, c.sp.size * 0.6), true);
-  if (!swim) {
+  {
     // avoid deep water unless fleeing / ridden
     const zi = Math.floor(c.z);
     if (g.world.liquid(Math.floor(c.x), Math.floor(c.y), zi) && c.state !== 'flee' && !c.rider) { c.x = ox; c.y = oy; c.goal = null; }
@@ -322,7 +343,10 @@ function bossLogic(g: Game, c: Creature, players: Player[], dt: number) {
   const prev = c.phase ?? 1;
   c.phase = f > 0.6 ? 1 : f > 0.3 ? 2 : 3;
   if (c.phase !== prev) {
-    g.log('boss', c.phase === 2 ? 'The Ash Tyrant roars — the burning charge begins!' : 'The Ash Tyrant makes its last stand!', { important: true, x: c.x, y: c.y });
+    const nm = c.name ?? c.sp.name;
+    g.log('boss', c.phase === 2 ? `${nm} roars — the charge begins!` : `${nm} makes its last stand!`, { important: true, x: c.x, y: c.y });
+    // the matriarch calls her herd when wounded
+    if (c.sp.id === 'matriarch' && c.phase === 2) for (let i = 0; i < 2; i++) { const k = spawnCreature(g, speciesById.get('trike')!, c.x + (i ? 1.5 : -1.5), c.y + 1, c.z, true); k.state = 'attack'; k.target = c.target; k.lair = c.lair; }
     g.fx.push({ kind: 'roar', x: c.x, y: c.y, z: c.z, t: g.t });
   }
   // phase 2+: telegraphed charge (ground marker), leaves embers

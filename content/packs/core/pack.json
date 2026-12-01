@@ -69,7 +69,8 @@
     {"id": "fence", "name": "Wooden Fence", "style": "fence", "color": "#a7743f", "colorAlt": "#7a5230", "durability": 25, "tool": "axe", "height": 0.9, "opacity": 0.1},
     {"id": "glass_wall", "name": "Glass Wall", "style": "glass", "color": "#bfe3ef", "colorAlt": "#9ccbd9", "durability": 10, "tool": "any", "height": 1.5, "opacity": 0.05},
     {"id": "stairs_down", "name": "Ladder Down", "style": "stairs_down", "color": "#6a4a2c", "colorAlt": "#120c08", "solid": false, "opacity": 0, "unbreakable": true, "height": 0, "stairs": 1},
-    {"id": "stairs_up", "name": "Ladder Up", "style": "stairs_up", "color": "#a7743f", "colorAlt": "#7a5230", "solid": false, "opacity": 0, "unbreakable": true, "height": 1.6, "stairs": -1}
+    {"id": "stairs_up", "name": "Ladder Up", "style": "stairs_up", "color": "#a7743f", "colorAlt": "#7a5230", "solid": false, "opacity": 0, "unbreakable": true, "height": 1.6, "stairs": -1},
+    {"id": "alliance_hearth", "name": "Alliance Hearth", "style": "furnace", "color": "#9a7a5a", "colorAlt": "#5a4632", "accent": "#ffb040", "durability": 999, "unbreakable": true, "height": 1.4, "light": 0.95, "lightColor": "#ffb060", "station": "hearth"}
   ],
   "liquids": [
     {"id": "water", "name": "Water", "color": "#2f7fc8", "alpha": 0.8, "drag": 0.55},

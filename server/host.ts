@@ -7,6 +7,8 @@ import { deflateRaw } from 'node:zlib';
 import { promisify } from 'node:util';
 import type { ContentRegistry } from '../shared/content/registry.ts';
 import { Game, type Action, type Player, type PlayerSave } from '../shared/game/game.ts';
+import { Director } from '../shared/sim/director.ts';
+import { eraName, type RealmState } from '../shared/sim/realm.ts';
 import { PHYS_DT, PHYS_HZ, type Appearance, type MoveInput } from '../shared/game/player.ts';
 import { renderMap } from '../shared/game/map.ts';
 import { CHUNK_BYTES, TileWorld, defaultGenParams, type WorldGenParams } from '../shared/game/world.ts';
@@ -80,6 +82,10 @@ export class WorldHost {
   meta!: WorldMeta;
   world!: TileWorld;
   game!: Game;
+  director!: Director;
+  private realmRev = -1;
+  private lastRealm = 0;
+  private carry: { cycle: number; stats: RealmState['stats'] } | null = null;
   sim: SimState = { speed: 1, paused: false };
   readonly store: WorldStore;
   readonly reg: ContentRegistry;
@@ -155,11 +161,22 @@ export class WorldHost {
       touch: (x, y, z) => this.touch(x, y, z),
       event: (type, sev, msg, data) => this.logEvent(type, sev, msg, data),
     });
-    this.game.loadEntities(this.readEntities()?.game ?? null);
+    const ent = this.readEntities();
+    this.game.loadEntities(ent?.game ?? null);
+    this.director = new Director(this.game, ent?.realm ?? null, meta.params.era ?? 1, {
+      seed: meta.params.seed, daysPerYear: meta.calendar.daysPerSeason * 4, maintenanceMs: this.config.eraMaintenanceHours * 3600_000,
+      event: (type, level, text, data) => this.logEvent(type, level, text, data),
+    });
+    if (this.carry && !ent?.realm) {
+      this.director.realm.state.cycle = this.carry.cycle;
+      this.director.realm.state.stats = { ...this.carry.stats, bestEra: Math.max(this.carry.stats.bestEra, this.director.era) };
+    }
+    this.carry = null;
+    this.realmRev = -1;
     this.syncClock();
   }
 
-  private readEntities(): { game?: Parameters<Game['loadEntities']>[0] } | null {
+  private readEntities(): { game?: Parameters<Game['loadEntities']>[0]; realm?: RealmState } | null {
     try {
       const raw = this.store.loadEntities(this.meta.id);
       return raw ? JSON.parse(new TextDecoder().decode(raw)) : null;
@@ -169,18 +186,56 @@ export class WorldHost {
   }
 
   private writeEntities(): void {
-    const data = { v: 1, game: this.game.saveEntities() };
+    const data = { v: 1, game: this.game.saveEntities(), realm: this.director.save() };
     this.store.saveEntities(this.meta.id, new TextEncoder().encode(JSON.stringify(data)));
   }
 
   /** Push the calendar into the game (creatures sleep at night, recipes follow the era). */
   private syncClock(): void {
     const d = dateFromTick(this.meta.tick, this.meta.calendar);
-    this.game.setClock(Math.floor(this.meta.tick / TICKS_PER_DAY), d.timeOfDay, this.era());
+    const day = Math.floor(this.meta.tick / TICKS_PER_DAY);
+    this.game.setClock(day, d.timeOfDay, this.era());
+    this.director?.onClock(day, Date.now());
   }
 
   era(): number {
-    return 1;
+    return this.director?.era ?? this.meta?.params.era ?? 1;
+  }
+
+  /** Era change: after the maintenance window, the next world is generated (next era on victory, era 1 on defeat). */
+  private async eraTransition(): Promise<void> {
+    if (this.busy) return;
+    const realm = this.director.realm;
+    const next = realm.nextEra();
+    const advance = realm.state.outcome === 'advance';
+    const old = this.meta;
+    const players = this.store.listPlayers(old.id).map((p) => ({ key: p.key, save: this.store.loadPlayer(old.id, p.key) as PlayerSave | null }));
+    for (const p of this.game.players.values()) this.savePlayer(p);
+    this.save('switch');
+    this.carry = { cycle: realm.state.cycle + 1, stats: realm.state.stats };
+    const base = old.name.replace(/ — .*$/, '');
+    const meta = await this.createWorld({
+      name: `${base} — ${eraName(next)}`, params: { ...old.params, seed: Math.random().toString(36).slice(2, 10), era: next }, daysPerSeason: old.calendar.daysPerSeason,
+    });
+    // characters: on victory they keep skills and belongings; on defeat everyone starts over (fresh starter kit)
+    if (advance) {
+      for (const p of players) {
+        if (!p.save) continue;
+        this.store.savePlayer(meta.id, p.key, p.save.name, { ...p.save, x: meta.spawn.x, y: meta.spawn.y, z: 0, spawn: { ...meta.spawn } });
+      }
+    }
+    this.logEvent('realm.new_era', 'critical', advance ? `The world rises into the ${eraName(next)}.` : 'The world is reborn in the Age of Dinosaurs.', { era: next });
+  }
+
+  /** Admin/testing: jump straight to the war, or end maintenance now. */
+  realmCommand(cmd: 'war' | 'end-maintenance'): void {
+    const day = Math.floor(this.meta.tick / TICKS_PER_DAY);
+    if (cmd === 'war') {
+      this.director.realm.startWarNow(day, this.meta.calendar.daysPerSeason * 4);
+      this.director.realm.state.lastDay = day - 1;
+      this.director.onClock(day + 1, Date.now());
+    } else if (this.director.inMaintenance) this.director.realm.state.maintenanceUntil = Date.now();
+    this.director.rev++;
   }
 
   async createWorld(opts: { name: string; params: Partial<WorldGenParams>; daysPerSeason?: number; activate?: boolean }): Promise<WorldMeta> {
@@ -232,7 +287,9 @@ export class WorldHost {
     const dt = Math.min(500, now - this.lastLoop);
     this.lastLoop = now;
     if (!this.meta || this.busy) return;
-    const paused = this.sim.paused || (this.config.pauseWhenNoClients && this.hooks.clientCount() === 0);
+    const maint = this.director?.inMaintenance;
+    if (maint && Date.now() >= (this.director.realm.state.maintenanceUntil ?? 0)) void this.eraTransition();
+    const paused = maint || this.sim.paused || (this.config.pauseWhenNoClients && this.hooks.clientCount() === 0);
     if (!paused) {
       // player physics in real time
       const p0 = performance.now();
@@ -270,6 +327,11 @@ export class WorldHost {
       void this.stream();
     }
     if (wall - this.window.start >= 1000) this.sampleStats(wall);
+    if (this.director && (this.director.rev !== this.realmRev || wall - this.lastRealm >= 3000)) {
+      this.realmRev = this.director.rev;
+      this.lastRealm = wall;
+      this.hooks.broadcast({ type: 'realm', realm: this.director.view(Math.floor(this.meta.tick / TICKS_PER_DAY)) });
+    }
     if (wall - this.lastStatus >= 250) {
       this.lastStatus = wall;
       this.hooks.broadcast({ type: 'sim', sim: this.status() });

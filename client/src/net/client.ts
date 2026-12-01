@@ -9,6 +9,7 @@ import {
   BIN_CHUNKS, decodeBinary, type ClientInfo, type ClientMessage, type ServerMessage, type SimStatus, type WorldEvent, type WorldMeta,
 } from '../../../shared/protocol.ts';
 
+import type { RealmView } from '../../../shared/sim/realm.ts';
 export interface CreatureSnap {
   t: number;
   z: number;
@@ -34,6 +35,7 @@ export interface ClientState {
   worldVersion: number;
   latencyMs: number | null;
   lastNotice: { level: string; message: string; at: number } | null;
+  realm: RealmView | null;
 }
 
 export interface PlayerSnap {
@@ -76,7 +78,7 @@ export function characterKey(worldId: string): string {
 export class WorldClient {
   state: ClientState = {
     conn: 'connecting', clientId: null, role: 'spectator', appVersion: '', meta: null, content: null, sim: null, simAt: 0,
-    events: [], clients: [], myId: null, me: null, loading: null, worldVersion: 0, latencyMs: null, lastNotice: null,
+    events: [], clients: [], myId: null, me: null, loading: null, worldVersion: 0, latencyMs: null, lastNotice: null, realm: null,
   };
   world: TileWorld | null = null;
   registry: ContentRegistry | null = null;
@@ -247,6 +249,9 @@ export class WorldClient {
         break;
       case 'damage':
         this.damage = new Map(m.list);
+        break;
+      case 'realm':
+        this.set({ realm: m.realm });
         break;
       case 'creatures':
         this.emitCreatures({ t: performance.now(), z: m.z, list: m.list });

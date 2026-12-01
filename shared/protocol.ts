@@ -1,6 +1,7 @@
 // Network protocol between the authoritative host and browser clients.
 // JSON text frames for control/state, binary frames for tile chunks.
 import { z } from 'zod';
+import type { RealmView } from './sim/realm.ts';
 import { SPEEDS, type CalendarSettings } from './sim/clock.ts';
 import type { RegistryDTO } from './content/registry.ts';
 import type { WorldGenParams } from './game/world.ts';
@@ -69,6 +70,7 @@ export type ServerMessage =
   | { type: 'damage'; list: [number, number][] }
   /** Creatures in the client's view: flat [id, species, x*16, y*16, flags, hp] groups (see CreatureSystem.encode). */
   | { type: 'creatures'; z: number; t: number; list: number[] }
+  | { type: 'realm'; realm: RealmView }
   | { type: 'sim'; sim: SimStatus }
   | { type: 'events'; events: WorldEvent[] }
   | { type: 'event'; event: WorldEvent }
@@ -92,6 +94,8 @@ const ActionSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('unlock'), skill: z.string().min(1).max(48) }),
   z.object({ type: z.literal('equip'), slot: z.number().int().min(0).max(63) }),
   z.object({ type: z.literal('unequip') }),
+  z.object({ type: z.literal('deposit'), food: z.boolean().optional() }),
+  z.object({ type: z.literal('project'), kind: z.enum(['hut', 'farm', 'workshop', 'barracks', 'walls', 'tower', 'train', 'research']) }),
 ]);
 
 const color = z.string().regex(/^#[0-9a-fA-F]{6}$/);

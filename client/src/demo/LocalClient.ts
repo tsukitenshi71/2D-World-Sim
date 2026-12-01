@@ -10,6 +10,8 @@ import { BASE_TICKS_PER_SECOND, DEFAULT_DAYS_PER_SEASON, TICKS_PER_DAY, dateFrom
 import corePack from '../../../content/packs/core/pack.json';
 import { WorldClient, characterKey } from '../net/client.ts';
 
+import { Director } from '../../../shared/sim/director.ts';
+import { eraName } from '../../../shared/sim/realm.ts';
 export class LocalClient extends WorldClient {
   game: Game | null = null;
   private sim = { speed: 1, paused: false };
@@ -18,6 +20,8 @@ export class LocalClient extends WorldClient {
   private dirty = new Set<number>();
   private eventId = 0;
   private lastRev = -1;
+  director: Director | null = null;
+  private realmRev = -1;
   private lastPush = 0;
 
   constructor() {
@@ -45,7 +49,11 @@ export class LocalClient extends WorldClient {
         touch: (x, y, z) => this.dirty.add(world.chunkId(x, y, z)),
         event: (type, sev, msg) => this.emit(type, sev, msg),
       });
-      this.set({ meta, content: reg.toDTO(), events: [], worldVersion: this.state.worldVersion + 1, loading: null, myId: null, me: null });
+      this.director = new Director(this.game, null, p.era, {
+        seed: p.seed, daysPerYear: DEFAULT_DAYS_PER_SEASON * 4, maintenanceMs: 60_000,
+        event: (type, sev, msg) => this.emit(type, sev, msg),
+      });
+      this.set({ meta, content: reg.toDTO(), events: [], worldVersion: this.state.worldVersion + 1, loading: null, myId: null, me: null, realm: null });
       this.emit('world.created', 'important', `The world "${name}" was shaped from seed "${p.seed}" with ${world.levels - 1} cave levels below.`);
     }, 30);
   }
@@ -99,7 +107,11 @@ export class LocalClient extends WorldClient {
     this.last = now;
     const g = this.game;
     const meta = this.state.meta;
-    if (!g || !meta || this.state.loading || this.sim.paused) return;
+    if (!g || !meta || this.state.loading) return;
+    if (this.sim.paused || this.director?.inMaintenance) {
+      if (this.director?.inMaintenance && Date.now() >= (this.director.realm.state.maintenanceUntil ?? 0)) this.tickDebt = 1; // fall through to the transition
+      else return;
+    }
     for (let k = 0; k < Math.max(1, Math.round(dt / (PHYS_DT * 1000))); k++) g.step();
     this.tickDebt += (dt / 1000) * BASE_TICKS_PER_SECOND * this.sim.speed;
     while (this.tickDebt >= 1) {
@@ -109,7 +121,22 @@ export class LocalClient extends WorldClient {
       const cur = dateFromTick(meta.tick, meta.calendar);
       if (cur.seasonIndex !== prev.seasonIndex) this.emit('calendar.season', 'info', `${cur.season} arrives.`);
     }
-    g.setClock(Math.floor(meta.tick / TICKS_PER_DAY), dateFromTick(meta.tick, meta.calendar).timeOfDay, 1);
+    const day = Math.floor(meta.tick / TICKS_PER_DAY);
+    g.setClock(day, dateFromTick(meta.tick, meta.calendar).timeOfDay, this.director?.era ?? 1);
+    const d = this.director;
+    if (d) {
+      d.onClock(day, Date.now());
+      if (d.rev !== this.realmRev) {
+        this.realmRev = d.rev;
+        this.set({ realm: d.view(day) });
+      }
+      if (d.inMaintenance && Date.now() >= (d.realm.state.maintenanceUntil ?? 0)) {
+        const next = d.realm.nextEra();
+        this.director = null;
+        this.newWorld(meta.name.replace(/ — .*$/, '') + ` — ${eraName(next)}`, { ...meta.params, seed: Math.random().toString(36).slice(2, 10), era: next });
+        return;
+      }
+    }
     if (this.dirty.size) {
       const c = [...this.dirty];
       this.dirty.clear();

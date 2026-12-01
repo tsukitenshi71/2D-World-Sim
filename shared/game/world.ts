@@ -23,6 +23,8 @@ export interface WorldGenParams {
   mountains: number;
   temperatureOffset: number;
   moistureOffset: number;
+  /** World era: 1 = Pangaea supercontinent, 2 = splitting continents, 3+ = modern-like continents. */
+  era: number;
 }
 
 export function defaultGenParams(p: Partial<WorldGenParams> = {}): WorldGenParams {
@@ -35,6 +37,7 @@ export function defaultGenParams(p: Partial<WorldGenParams> = {}): WorldGenParam
     mountains: p.mountains ?? 0.09,
     temperatureOffset: p.temperatureOffset ?? 0,
     moistureOffset: p.moistureOffset ?? 0,
+    era: p.era ?? 1,
   };
 }
 

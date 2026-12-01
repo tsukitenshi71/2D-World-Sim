@@ -127,7 +127,17 @@ export type Action =
   | { type: 'respawn' }
   | { type: 'unlock'; skill: string }
   | { type: 'equip'; slot: number }
-  | { type: 'unequip' };
+  | { type: 'unequip' }
+  | { type: 'deposit'; food?: boolean }
+  | { type: 'project'; kind: string };
+
+/** Connects the game rules to the realm (alliance stockpile, projects, war). */
+export interface RealmLink {
+  deposit(p: Player, totals: Record<string, number>): void;
+  project(kind: string, p: Player): ActionResult;
+  warKill(faction: number, p: Player): void;
+  depositValue(itemIdx: number): Record<string, number> | null;
+}
 
 export interface ActionResult {
   ok: boolean;
@@ -158,6 +168,7 @@ export class Game {
   private nextId = 1;
   private stationCache = new Map<string, number[]>();
   readonly creatures: CreatureSystem;
+  realm: RealmLink | null = null;
   /** world era (1 = Age of Dinosaurs); gates recipes and wildlife */
   era = 1;
 
@@ -336,6 +347,12 @@ export class Game {
     switch (a.type) {
       case 'unlock':
         return this.unlock(p, a.skill);
+      case 'deposit':
+        return this.deposit(p, !!a.food);
+      case 'project':
+        if (!this.realm) return { ok: false, error: 'No alliance in this world' };
+        if (!this.nearbyStations(p).has('hearth')) return { ok: false, error: 'Go to the Alliance Hearth to give orders' };
+        return this.realm.project(a.kind, p);
       case 'equip': {
         const s = p.inventory[a.slot];
         if (a.slot < 0 || a.slot >= INVENTORY_SIZE || !s) return { ok: false, error: 'Nothing there' };
@@ -629,6 +646,7 @@ export class Game {
     p.rev++;
     if (r.killed) {
       const s = this.reg.species[c.sp]!;
+      if (c.faction >= 0) this.realm?.warKill(c.faction, p);
       p.stats.kills = (p.stats.kills ?? 0) + 1;
       if (s.boss) p.stats.bosses = (p.stats.bosses ?? 0) + 1;
       this.gainXp(p, 'hunting', Math.max(2, Math.round(c.maxHp / 5)));
@@ -647,6 +665,64 @@ export class Game {
       if (lost) return { ok: true, error: 'Inventory full: some loot was left behind' };
     }
     return { ok: true };
+  }
+
+  private deposit(p: Player, food: boolean): ActionResult {
+    if (!this.realm) return { ok: false, error: 'No alliance in this world' };
+    if (!this.nearbyStations(p).has('hearth')) return { ok: false, error: 'Bring resources to the Alliance Hearth' };
+    const totals: Record<string, number> = {};
+    let n = 0;
+    p.inventory.forEach((s, k) => {
+      if (!s || k === p.selected) return;
+      const def = this.reg.items[s.item]!;
+      if (def.food && !food) return;
+      if (def.tool || def.weapon || def.armor || def.places || def.placesFloor) return;
+      const v = this.realm!.depositValue(s.item);
+      if (!v) return;
+      for (const [key, val] of Object.entries(v)) totals[key] = (totals[key] ?? 0) + val * s.count;
+      n += s.count;
+      p.inventory[k] = null;
+    });
+    if (!n) return { ok: false, error: food ? 'Nothing to give' : 'Nothing to give (food is kept unless you choose to give it)' };
+    this.realm.deposit(p, totals);
+    this.gainXp(p, 'building', Math.ceil(n / 4));
+    p.rev++;
+    return { ok: true };
+  }
+
+  /** Put the Alliance Hearth next to the world spawn (once). */
+  placeHearth(): { x: number; y: number } {
+    const id = this.reg.blockIdx('alliance_hearth');
+    const w = this.world;
+    const sx = Math.floor(this.spawn.x);
+    const sy = Math.floor(this.spawn.y);
+    if (id === undefined) return { x: sx, y: sy };
+    for (let dy = -6; dy <= 6; dy++) for (let dx = -6; dx <= 6; dx++) if (w.inBounds(sx + dx, sy + dy, 0) && w.block[w.idx(sx + dx, sy + dy, 0)] === id) return { x: sx + dx, y: sy + dy };
+    for (let r = 2; r < 12; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+      const x = sx + dx;
+      const y = sy + dy;
+      if (!w.inBounds(x, y + 1, 0)) continue;
+      const i = w.idx(x, y, 0);
+      if (w.block[i] || w.liquid[i] || w.block[w.idx(x, y + 1, 0)] || w.liquid[w.idx(x, y + 1, 0)]) continue;
+      w.block[i] = id;
+      this.hooks.touch(x, y, 0);
+      return { x, y };
+    }
+    return { x: sx, y: sy };
+  }
+
+  /** Combined fighting power of the living player characters. */
+  playerPower(): number {
+    let sum = 0;
+    for (const p of this.players.values()) {
+      if (p.dead || p.mode === 'observer') continue;
+      let lv = 0;
+      for (const b of SKILL_BRANCHES) lv += skillLevel(p.xp[b]);
+      let best = 0;
+      for (const s of p.inventory) if (s) best = Math.max(best, this.reg.items[s.item]?.weapon?.damage ?? 0);
+      sum += 5 + lv * 2 + best * 0.5 + this.defenseOf(p) * 0.5;
+    }
+    return sum;
   }
 
   // ------------------------------------------------------------------ skills

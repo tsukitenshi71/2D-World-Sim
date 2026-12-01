@@ -17,6 +17,8 @@ export const ConfigSchema = z.object({
   checkpointEveryYears: z.number().min(0).max(1000).default(1),
   keepAutoCheckpoints: z.number().int().min(1).max(200).default(12),
   pauseWhenNoClients: z.boolean().default(false),
+  /** Real hours the world stays closed when an era ends (7-year war won or lost). */
+  eraMaintenanceHours: z.number().min(0).max(24 * 14).default(72),
   /** Event types that automatically pause the simulation when they occur. */
   pauseOnEvents: z.array(z.string()).default([]),
   defaultWorld: z

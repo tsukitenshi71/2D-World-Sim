@@ -5,6 +5,7 @@ import { extname, join, normalize, sep } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { z } from 'zod';
 import { WORLD_PRESETS } from '../shared/game/world.ts';
+import { TICKS_PER_DAY } from '../shared/sim/clock.ts';
 import { APP_VERSION, type Paths } from './config.ts';
 import { makeWorldId, type WorldHost } from './host.ts';
 import { isLoopback, type NetHub } from './net.ts';
@@ -233,6 +234,16 @@ export function createHandler(host: WorldHost, net: NetHub, paths: Paths, shutdo
         const zl = Math.max(0, Math.min(host.world.levels - 1, Number(url.searchParams.get('z') ?? 0) | 0));
         res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-cache' });
         return void res.end(host.mapPng(zl));
+      }
+      case 'GET /realm': {
+        if (!host.hasWorld()) throw new HttpError(404, 'No world');
+        return sendJson(res, 200, host.director.view(Math.floor(host.meta.tick / TICKS_PER_DAY)));
+      }
+      case 'POST /admin/realm': {
+        adminOnly();
+        const b = await readJson(req, z.object({ cmd: z.enum(['war', 'end-maintenance']) }));
+        host.realmCommand(b.cmd);
+        return sendJson(res, 200, { ok: true });
       }
       case 'POST /admin/shutdown':
         adminOnly();

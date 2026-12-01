@@ -60,7 +60,7 @@ test('join → move → stream chunks → mine, all server-authoritative', async
   await c.send({ type: 'join', key: 'test-key-123', name: 'Tester' });
   const you = await c.waitFor(() => c.json.find((m) => m.type === 'you'));
   const me = await c.waitFor(() => c.json.find((m) => m.type === 'me'));
-  assert.ok(me.me.inventory.some((s: any) => s?.item === 'copper_pickaxe'));
+  assert.ok(me.me.inventory.some((s: any) => s?.item === 'stone_pickaxe'));
   const p = host.game.players.get(you.playerId)!;
   // clear space and walk right
   const cx = Math.floor(p.x);

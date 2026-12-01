@@ -76,7 +76,7 @@ try {
   for (const [k, v] of Object.entries(self)) check(`game.${k}`, v.pass, v.detail);
   await shot(page, 'start');
   let st = await S(page);
-  check('game.starterKit', st.me.inventory.some((s) => s?.item === 'copper_pickaxe') && st.me.inventory.some((s) => s?.item === 'workbench'));
+  check('game.starterKit', st.me.inventory.some((s) => s?.item === 'stone_pickaxe') && st.me.inventory.some((s) => s?.item === 'workbench'));
 
   // walk (keyboard): whichever direction is free
   const before = st.body;

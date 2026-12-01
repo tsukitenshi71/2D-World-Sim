@@ -67,6 +67,8 @@ export type ServerMessage =
   | { type: 'me'; me: PlayerPrivate }
   | { type: 'players'; t: number; list: PlayerView[] }
   | { type: 'damage'; list: [number, number][] }
+  /** Creatures in the client's view: flat [id, species, x*16, y*16, flags, hp] groups (see CreatureSystem.encode). */
+  | { type: 'creatures'; z: number; t: number; list: number[] }
   | { type: 'sim'; sim: SimStatus }
   | { type: 'events'; events: WorldEvent[] }
   | { type: 'event'; event: WorldEvent }
@@ -87,6 +89,9 @@ const ActionSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('eat') }),
   z.object({ type: z.literal('mode'), mode: z.enum(['adventure', 'observer']) }),
   z.object({ type: z.literal('respawn') }),
+  z.object({ type: z.literal('unlock'), skill: z.string().min(1).max(48) }),
+  z.object({ type: z.literal('equip'), slot: z.number().int().min(0).max(63) }),
+  z.object({ type: z.literal('unequip') }),
 ]);
 
 const color = z.string().regex(/^#[0-9a-fA-F]{6}$/);

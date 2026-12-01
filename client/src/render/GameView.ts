@@ -9,6 +9,7 @@ import { CHUNK, type TileWorld } from '../../../shared/game/world.ts';
 import { hash3 } from '../../../shared/rng.ts';
 import { dateFromTick, daylight, BASE_TICKS_PER_SECOND } from '../../../shared/sim/clock.ts';
 import type { WorldClient } from '../net/client.ts';
+import { CreatureLayer } from './creatureLayer.ts';
 import {
   CHAR_H, CHAR_W, CLIFF_STYLES, FRONT, T, floorPriority, hex, paintCharacter, paintCliffFront, paintCliffTop, paintFloor, paintFringe,
   paintItemIcon, paintLiquid, paintObject, paintShore, paintTree,
@@ -57,6 +58,7 @@ export class GameView {
   private unsub: (() => void)[] = [];
   private disposed = false;
   private cursorG = new Graphics();
+  creatureLayer: CreatureLayer | null = null;
   private crackG = new Graphics();
   private playerSprites = new Map<string, { body: Sprite; held: Sprite; tag: Sprite | null; name: string }>();
   private prev = new Map<string, PlayerView>();
@@ -110,6 +112,7 @@ export class GameView {
     this.unsub.push(this.client.subscribe(() => this.sync()));
     this.unsub.push(this.client.onChunks((c) => this.onChunks(c)));
     this.unsub.push(this.client.onPlayers((s) => this.onPlayers(s.list)));
+    this.unsub.push(this.client.onCreatures((s) => this.creatureLayer?.onSnapshot(s)));
     this.sync();
   }
 
@@ -127,6 +130,8 @@ export class GameView {
     this.worldVersion = s.worldVersion;
     this.reg = this.client.registry;
     this.tw = this.client.world;
+    this.creatureLayer?.dispose();
+    this.creatureLayer = new CreatureLayer(this.objectLayer, this.reg);
     for (const c of this.chunks.values()) this.destroyChunk(c);
     this.chunks.clear();
     this.tex.clear();
@@ -468,6 +473,7 @@ export class GameView {
     this.updateMap(far, z, now);
     if (!far) this.updateChunks(z, now);
     this.drawPlayers(now);
+    if (!far) this.creatureLayer?.draw(now, z);
     this.drawCursor(z);
     this.updateLight(now, z, date.timeOfDay, far);
     this.stats.fps = Math.round(this.app.ticker.FPS);

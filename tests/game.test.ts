@@ -27,8 +27,8 @@ function arena(game: ReturnType<typeof makeGame>['game'], pid: string) {
 test('new players get the starter kit and spawn on free ground', () => {
   const { game } = makeGame();
   const p = game.join('k1', 'Ada');
-  assert.equal(countItem(p.inventory, item('copper_pickaxe')), 1);
-  assert.equal(countItem(p.inventory, item('torch')), 15);
+  assert.equal(countItem(p.inventory, item('stone_pickaxe')), 1);
+  assert.equal(countItem(p.inventory, item('torch')), 12);
   assert.equal(registry.solid[game.world.block[game.world.idx(Math.floor(p.x), Math.floor(p.y), 0)]!], 0);
 });
 
@@ -52,9 +52,9 @@ test('mining takes several swings, respects tool type/tier and yields drops', ()
   const w = game.world;
   const ti = w.idx(cx + 1, cy, 0);
   w.block[ti] = registry.blockIdx('rock')!;
-  p.selected = p.inventory.findIndex((s) => s?.item === item('copper_axe'));
+  p.selected = p.inventory.findIndex((s) => s?.item === item('stone_axe'));
   assert.equal(game.act(p.id, { type: 'use', x: cx + 1, y: cy }).error, 'Needs a pickaxe');
-  p.selected = p.inventory.findIndex((s) => s?.item === item('copper_pickaxe'));
+  p.selected = p.inventory.findIndex((s) => s?.item === item('stone_pickaxe'));
   let swings = 0;
   while (w.block[ti] && swings < 20) {
     game.now += 400;
@@ -84,7 +84,7 @@ test('placing consumes items and cannot overlap bodies; trees give wood', () => 
   assert.equal(countItem(p.inventory, item('workbench')), 0);
   // tree
   w.block[w.idx(cx - 1, cy, 0)] = registry.blockIdx('oak_tree')!;
-  p.selected = p.inventory.findIndex((s) => s?.item === item('copper_axe'));
+  p.selected = p.inventory.findIndex((s) => s?.item === item('stone_axe'));
   const wood0 = countItem(p.inventory, item('wood'));
   for (let k = 0; k < 10 && w.block[w.idx(cx - 1, cy, 0)]; k++) {
     game.now += 500;
@@ -101,6 +101,8 @@ test('crafting needs ingredients and stations', () => {
   game.act(p.id, { type: 'use', x: cx + 1, y: cy });
   assert.ok(game.act(p.id, { type: 'craft', recipe: 'wooden_pickaxe' }).ok);
   assert.equal(countItem(p.inventory, item('wooden_pickaxe')), 1);
+  assert.equal(game.act(p.id, { type: 'craft', recipe: 'iron_pickaxe' }).error, 'Nobody knows how to make that yet in this era');
+  game.era = 4;
   assert.equal(game.act(p.id, { type: 'craft', recipe: 'iron_pickaxe' }).error, 'Missing ingredients');
 });
 
@@ -123,9 +125,9 @@ test('eating restores hunger; starving kills and the player respawns', () => {
   const { game, events } = makeGame();
   const { p } = arena(game, game.join('k', 'Eater').id);
   p.hunger = 50;
-  p.selected = p.inventory.findIndex((s) => s?.item === item('apple'));
+  p.selected = p.inventory.findIndex((s) => s?.item === item('berries'));
   assert.ok(game.act(p.id, { type: 'eat' }).ok);
-  assert.ok(p.hunger > 60);
+  assert.ok(p.hunger > 55);
   p.hunger = 0;
   p.hp = 1;
   run(game, 2);
@@ -144,5 +146,5 @@ test('player saves round-trip', () => {
   const back = game.join('key-1', '', undefined, save);
   assert.equal(back.name, 'Saver');
   assert.equal(back.hunger, 42);
-  assert.equal(countItem(back.inventory, item('torch')), 15);
+  assert.equal(countItem(back.inventory, item('torch')), 12);
 });

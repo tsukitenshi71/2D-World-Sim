@@ -11,7 +11,7 @@ import { PHYS_DT, PHYS_HZ, type Appearance, type MoveInput } from '../shared/gam
 import { renderMap } from '../shared/game/map.ts';
 import { CHUNK_BYTES, TileWorld, defaultGenParams, type WorldGenParams } from '../shared/game/world.ts';
 import { BIN_CHUNKS, encodeBinary, type ChunksFrameHeader, type EventSeverity, type ServerMessage, type SimStatus, type WorldEvent, type WorldMeta } from '../shared/protocol.ts';
-import { BASE_TICKS_PER_SECOND, DEFAULT_DAYS_PER_SEASON, SPEEDS, dateFromTick, formatDate } from '../shared/sim/clock.ts';
+import { BASE_TICKS_PER_SECOND, DEFAULT_DAYS_PER_SEASON, SPEEDS, TICKS_PER_DAY, dateFromTick, formatDate } from '../shared/sim/clock.ts';
 import type { HostConfig } from './config.ts';
 import { encodePng } from './png.ts';
 import type { Palette, SimState, WorldStore } from './store.ts';
@@ -99,6 +99,7 @@ export class WorldHost {
   private stats = { tps: 0, tickMs: 0, physMs: 0, lagging: false };
   readonly perf: PerfSample[] = [];
   private lastCheckpointYear = 0;
+  private playerFrames = 0;
   private mapCache = new Map<number, { png: Buffer; at: number }>();
   private mapDirty = new Set<number>();
   busy: string | null = null;
@@ -154,6 +155,32 @@ export class WorldHost {
       touch: (x, y, z) => this.touch(x, y, z),
       event: (type, sev, msg, data) => this.logEvent(type, sev, msg, data),
     });
+    this.game.loadEntities(this.readEntities()?.game ?? null);
+    this.syncClock();
+  }
+
+  private readEntities(): { game?: Parameters<Game['loadEntities']>[0] } | null {
+    try {
+      const raw = this.store.loadEntities(this.meta.id);
+      return raw ? JSON.parse(new TextDecoder().decode(raw)) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private writeEntities(): void {
+    const data = { v: 1, game: this.game.saveEntities() };
+    this.store.saveEntities(this.meta.id, new TextEncoder().encode(JSON.stringify(data)));
+  }
+
+  /** Push the calendar into the game (creatures sleep at night, recipes follow the era). */
+  private syncClock(): void {
+    const d = dateFromTick(this.meta.tick, this.meta.calendar);
+    this.game.setClock(Math.floor(this.meta.tick / TICKS_PER_DAY), d.timeOfDay, this.era());
+  }
+
+  era(): number {
+    return 1;
   }
 
   async createWorld(opts: { name: string; params: Partial<WorldGenParams>; daysPerSeason?: number; activate?: boolean }): Promise<WorldMeta> {
@@ -269,6 +296,7 @@ export class WorldHost {
     const prev = dateFromTick(this.meta.tick, this.meta.calendar);
     this.meta.tick++;
     const cur = dateFromTick(this.meta.tick, this.meta.calendar);
+    if (this.meta.tick % 10 === 0) this.syncClock();
     if (cur.year !== prev.year) this.logEvent('calendar.new_year', 'info', `Year ${cur.year} begins.`, { year: cur.year });
     else if (cur.seasonIndex !== prev.seasonIndex) this.logEvent('calendar.season', 'info', `${cur.season} arrives.`, { season: cur.season });
     const every = this.config.checkpointEveryYears;
@@ -289,7 +317,7 @@ export class WorldHost {
   status(): SimStatus {
     return {
       tick: this.meta?.tick ?? 0, speed: this.sim.speed, paused: this.sim.paused, tps: Math.round(this.stats.tps * 10) / 10,
-      tickMs: Math.round(this.stats.tickMs * 1000) / 1000, lagging: this.stats.lagging, population: 0, civilizations: 0, fauna: 0,
+      tickMs: Math.round(this.stats.tickMs * 1000) / 1000, lagging: this.stats.lagging, population: 0, civilizations: 0, fauna: this.game?.creatures.list.size ?? 0,
       players: this.game?.players.size ?? 0,
     };
   }
@@ -341,8 +369,14 @@ export class WorldHost {
     const list = [...this.game.players.values()].map((p) => this.game.view(p));
     const msg: ServerMessage = { type: 'players', t: Date.now(), list };
     const dmg = this.game.damageList();
+    const sendCreatures = (this.playerFrames = (this.playerFrames + 1) % 2) === 0;
+    const t = Date.now();
     for (const c of this.hooks.clients()) {
       c.sendJson(msg);
+      if (sendCreatures && c.wanted.size) {
+        const list = this.game.creatures.encode((cr) => cr.z === c.z && c.wanted.has(this.world.chunkId(Math.floor(cr.x), Math.floor(cr.y), cr.z)), this.game.now);
+        c.sendJson({ type: 'creatures', z: c.z, t, list });
+      }
       if (dmg.length) c.sendJson({ type: 'damage', list: dmg });
       if (c.playerId) {
         const p = this.game.players.get(c.playerId);
@@ -417,6 +451,7 @@ export class WorldHost {
     const n = this.store.saveWorld(this.meta, this.world, this.palette, this.sim, this.dirtySave);
     this.dirtySave.clear();
     for (const p of this.game.players.values()) this.savePlayer(p);
+    this.writeEntities();
     this.lastSave = Date.now();
     this.lastSaveAt = new Date().toISOString();
     if (reason !== 'autosave' || n > 0) {

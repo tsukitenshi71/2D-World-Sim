@@ -2,6 +2,8 @@
 // the host (and in-page for the offline demo). Clients only send intents
 // (movement input and actions); everything is validated here.
 import type { ContentRegistry } from '../content/registry.ts';
+import { SKILL_BRANCHES, type SkillBranch, type SkillEffects } from '../content/schemas.ts';
+import { CreatureSystem, type CreatureSave } from './creatures.ts';
 import { Rng, hashString } from '../rng.ts';
 import { carveLanding } from './gen.ts';
 import {
@@ -11,6 +13,18 @@ import {
 import type { TileWorld } from './world.ts';
 
 export type GameMode = 'adventure' | 'observer';
+export type Xp = Record<SkillBranch, number>;
+
+export function skillLevel(xp: number): number {
+  return Math.floor(Math.sqrt(Math.max(0, xp) / 20));
+}
+
+/** XP needed to reach a level. */
+export function xpForLevel(level: number): number {
+  return level * level * 20;
+}
+
+const emptyXp = (): Xp => Object.fromEntries(SKILL_BRANCHES.map((b) => [b, 0])) as Xp;
 
 export interface Player extends Body {
   id: string;
@@ -32,7 +46,13 @@ export interface Player extends Body {
   respawnAt: number;
   mode: GameMode;
   spawn: { x: number; y: number; z: number };
-  stats: { mined: number; placed: number; crafted: number; deaths: number; playMs: number };
+  stats: { mined: number; placed: number; crafted: number; deaths: number; playMs: number; kills?: number; bosses?: number };
+  xp: Xp;
+  perks: string[];
+  /** equipped armour item index */
+  armor: number | null;
+  fx: Required<SkillEffects>;
+  aliveMs: number;
   /** monotonically increasing; bump when the private state changes */
   rev: number;
 }
@@ -69,6 +89,11 @@ export interface PlayerPrivate {
   dead: boolean;
   respawnIn: number;
   mode: GameMode;
+  xp: Xp;
+  perks: string[];
+  points: number;
+  armor: string | null;
+  defense: number;
 }
 
 export interface PlayerSave {
@@ -86,6 +111,9 @@ export interface PlayerSave {
   mode: GameMode;
   spawn: { x: number; y: number; z: number };
   stats: Player['stats'];
+  xp?: Xp;
+  perks?: string[];
+  armor?: string | null;
 }
 
 export type Action =
@@ -96,7 +124,10 @@ export type Action =
   | { type: 'craft'; recipe: string; times?: number }
   | { type: 'eat' }
   | { type: 'mode'; mode: GameMode }
-  | { type: 'respawn' };
+  | { type: 'respawn' }
+  | { type: 'unlock'; skill: string }
+  | { type: 'equip'; slot: number }
+  | { type: 'unequip' };
 
 export interface ActionResult {
   ok: boolean;
@@ -126,6 +157,9 @@ export class Game {
   private rng: Rng;
   private nextId = 1;
   private stationCache = new Map<string, number[]>();
+  readonly creatures: CreatureSystem;
+  /** world era (1 = Age of Dinosaurs); gates recipes and wildlife */
+  era = 1;
 
   constructor(world: TileWorld, reg: ContentRegistry, spawn: { x: number; y: number; z: number }, seed: string, hooks: GameHooks) {
     this.world = world;
@@ -133,6 +167,14 @@ export class Game {
     this.spawn = spawn;
     this.hooks = hooks;
     this.rng = new Rng(hashString(seed) ^ 0x5bd1e995);
+    this.creatures = new CreatureSystem(world, reg, hashString(seed), {
+      players: () => this.players.values(),
+      hurtPlayer: (id, amount, cause) => {
+        const p = this.players.get(id);
+        if (p && !p.dead) this.hurt(p, amount, cause, true);
+      },
+      event: (type, sev, msg, data) => hooks.event(type, sev, msg, data),
+    });
     reg.blocks.forEach((b, k) => {
       if (!b.station) return;
       const list = this.stationCache.get(b.station) ?? [];
@@ -151,11 +193,17 @@ export class Game {
       x: this.spawn.x, y: this.spawn.y, z: this.spawn.z, vx: 0, vy: 0, facing: 0, swimming: false, moving: false,
       hp: 100, maxHp: 100, stamina: 100, maxStamina: 100, hunger: 100, inventory: inv, selected: 0,
       input: { mx: 0, my: 0, run: false, seq: 0 }, lastSeq: 0, nextSwing: 0, swingUntil: 0, dead: false, respawnAt: 0,
-      mode: 'adventure', spawn: { ...this.spawn }, stats: { mined: 0, placed: 0, crafted: 0, deaths: 0, playMs: 0 }, rev: 1,
+      mode: 'adventure', spawn: { ...this.spawn }, stats: { mined: 0, placed: 0, crafted: 0, deaths: 0, playMs: 0, kills: 0, bosses: 0 }, rev: 1,
+      xp: emptyXp(), perks: [], armor: null, fx: this.effectsOf([]), aliveMs: 0,
     };
     if (save) {
       Object.assign(p, { x: save.x, y: save.y, z: save.z, hp: save.hp, stamina: save.stamina, hunger: save.hunger, selected: save.selected, mode: save.mode, spawn: save.spawn, stats: { ...p.stats, ...save.stats } });
       if (name) p.name = name;
+      p.xp = { ...emptyXp(), ...(save.xp ?? {}) };
+      p.perks = (save.perks ?? []).filter((k) => this.reg.skillIdx(k) !== undefined);
+      const ai = save.armor ? this.reg.itemIdx(save.armor) : undefined;
+      p.armor = ai !== undefined && this.reg.items[ai]?.armor ? ai : null;
+      this.applyPerks(p);
       save.inventory.forEach((s, k) => {
         const it = s ? this.reg.itemIdx(s.item) : undefined;
         if (s && it !== undefined && k < INVENTORY_SIZE) inv[k] = { item: it, count: s.count };
@@ -184,7 +232,8 @@ export class Game {
     return {
       key: p.key, name: p.name, appearance: p.appearance, x: p.x, y: p.y, z: p.z, hp: p.hp, stamina: p.stamina, hunger: p.hunger,
       inventory: p.inventory.map((s) => (s ? { item: this.reg.items[s.item]!.id, count: s.count } : null)),
-      selected: p.selected, mode: p.mode, spawn: p.spawn, stats: p.stats,
+      selected: p.selected, mode: p.mode, spawn: p.spawn, stats: p.stats, xp: p.xp, perks: p.perks,
+      armor: p.armor !== null ? this.reg.items[p.armor]!.id : null,
     };
   }
 
@@ -199,6 +248,7 @@ export class Game {
   step(): void {
     const dt = PHYS_DT;
     this.now += dt * 1000;
+    this.creatures.step(dt, this.now);
     for (const p of this.players.values()) {
       p.stats.playMs += dt * 1000;
       if (p.dead) {
@@ -215,9 +265,14 @@ export class Game {
       const before = Math.round(p.hp) + Math.round(p.stamina) * 1000 + Math.round(p.hunger) * 1000000;
       if (spent > 0) p.stamina = Math.max(0, p.stamina - spent);
       else if (this.now > p.swingUntil + 600) p.stamina = Math.min(p.maxStamina, p.stamina + 12 * dt);
-      p.hunger = Math.max(0, p.hunger - dt * (p.input.run ? 0.09 : 0.05)); // ~33 real minutes from full to empty
+      p.hunger = Math.max(0, p.hunger - dt * (p.input.run ? 0.09 : 0.05) * (1 + p.fx.hungerRate)); // ~33 real minutes from full to empty
       if (p.hunger <= 0) this.hurt(p, 1.5 * dt, 'starved');
-      else if (p.hunger > 60 && p.hp < p.maxHp) p.hp = Math.min(p.maxHp, p.hp + 0.6 * dt);
+      else if (p.hunger > 60 && p.hp < p.maxHp) p.hp = Math.min(p.maxHp, p.hp + (0.6 + p.fx.regen) * dt);
+      p.aliveMs += dt * 1000;
+      if (p.aliveMs >= 60000) {
+        p.aliveMs -= 60000;
+        this.gainXp(p, 'survival', 2);
+      }
       const ti = this.world.idx(Math.floor(p.x), Math.floor(p.y), p.z);
       if (this.world.liquid[ti]! > 128) {
         const dmg = this.reg.liquids[this.world.liquidType[ti]!]?.damage ?? 0;
@@ -230,7 +285,16 @@ export class Game {
     if (this.damage.size) for (const [k, d] of this.damage) if (this.now - d.t > 4000) this.damage.delete(k);
   }
 
-  private hurt(p: Player, amount: number, cause: string): void {
+  /** Total armour defense (worn item + perks). */
+  defenseOf(p: Player): number {
+    return (p.armor !== null ? this.reg.items[p.armor]?.armor?.defense ?? 0 : 0) + p.fx.defense;
+  }
+
+  hurt(p: Player, amount: number, cause: string, physical = false): void {
+    if (physical) {
+      const def = this.defenseOf(p);
+      amount *= 20 / (20 + def);
+    }
     p.hp -= amount;
     p.rev++;
     if (p.hp <= 0 && !p.dead) {
@@ -270,6 +334,27 @@ export class Game {
     }
     if (p.dead) return { ok: false, error: 'You are dead' };
     switch (a.type) {
+      case 'unlock':
+        return this.unlock(p, a.skill);
+      case 'equip': {
+        const s = p.inventory[a.slot];
+        if (a.slot < 0 || a.slot >= INVENTORY_SIZE || !s) return { ok: false, error: 'Nothing there' };
+        if (!this.reg.items[s.item]?.armor) return { ok: false, error: 'That is not armour' };
+        const old = p.armor;
+        p.armor = s.item;
+        removeItem(p.inventory, s.item, 1);
+        if (old !== null) addItem(p.inventory, old, 1, this.reg.items[old]!.maxStack);
+        p.rev++;
+        return { ok: true };
+      }
+      case 'unequip': {
+        if (p.armor === null) return { ok: false, error: 'No armour worn' };
+        if (!canFit(p.inventory, p.armor, 1, this.reg.items[p.armor]!.maxStack)) return { ok: false, error: 'Inventory full' };
+        addItem(p.inventory, p.armor, 1, this.reg.items[p.armor]!.maxStack);
+        p.armor = null;
+        p.rev++;
+        return { ok: true };
+      }
       case 'select':
         if (a.slot < 0 || a.slot >= HOTBAR_SIZE) return { ok: false, error: 'Bad slot' };
         p.selected = a.slot;
@@ -324,6 +409,7 @@ export class Game {
     p.hunger = Math.min(100, p.hunger + def.food.hunger);
     p.hp = Math.min(p.maxHp, p.hp + def.food.health);
     removeItem(p.inventory, s.item, 1);
+    this.gainXp(p, 'survival', 1);
     p.rev++;
     return { ok: true };
   }
@@ -339,6 +425,12 @@ export class Game {
     if (item?.food && !alt) return this.eat(p);
     if (this.now < p.nextSwing) return { ok: false, error: 'cooldown' };
     const tool = item?.tool;
+    // creatures under (or right next to) the target take priority over the tile
+    if (!(item && (item.places || item.placesFloor || item.id === 'ladder')) || alt) {
+      const reachC = item?.weapon?.reach ?? 1.8;
+      const c = this.creatures.at(x + 0.5, y + 0.5, p.z, 0.9);
+      if (c && Math.hypot(c.x - p.x, c.y - p.y) <= reachC + 0.6 + this.reg.species[c.sp]!.size * 0.35) return this.attack(p, c, item ?? null);
+    }
     const reach = tool?.reach ?? 2.2;
     if (!this.inReach(p, x, y, reach)) return { ok: false, error: 'Too far away' };
     const i = w.idx(x, y, p.z);
@@ -364,6 +456,7 @@ export class Game {
       }
       removeItem(p.inventory, s!.item, 1);
       p.stats.placed++;
+      this.gainXp(p, 'building', 1);
       p.rev++;
       this.hooks.touch(x, y, p.z);
       return { ok: true };
@@ -385,7 +478,7 @@ export class Game {
       const fits = bdef.tool === 'any' || kind === bdef.tool || (kind === 'hammer' && !this.reg.solid[blk]);
       if (!fits) return { ok: false, error: `Needs ${bdef.tool === 'axe' ? 'an axe' : `a ${bdef.tool}`}` };
       if ((tool?.tier ?? 0) < bdef.minTier) return { ok: false, error: `Needs a stronger ${bdef.tool} (tier ${bdef.minTier})` };
-      const power = bdef.tool === 'any' && !tool ? 25 : (tool?.power ?? 10);
+      const power = (bdef.tool === 'any' && !tool ? 25 : (tool?.power ?? 10)) * (1 + p.fx.gatherSpeed);
       const d = this.damage.get(i) ?? { dmg: 0, t: this.now };
       d.dmg += power;
       d.t = this.now;
@@ -396,10 +489,12 @@ export class Game {
         const max = this.reg.items[dr.item]!.maxStack;
         if (!canFit(p.inventory, dr.item, dr.count, max)) return { ok: false, error: 'Inventory full' };
       }
+      if (drops.length && p.fx.yieldChance > 0 && this.rng.chance(p.fx.yieldChance)) drops[0]!.count++;
       for (const dr of drops) addItem(p.inventory, dr.item, dr.count, this.reg.items[dr.item]!.maxStack);
       w.block[i] = 0;
       this.damage.delete(i);
       p.stats.mined++;
+      this.gainXp(p, 'gathering', 2 + Math.round(bdef.durability / 60));
       this.hooks.touch(x, y, p.z);
       return { ok: true };
     }
@@ -489,6 +584,7 @@ export class Game {
     const ri = this.reg.recipeIdx(recipeId);
     if (ri === undefined) return { ok: false, error: 'Unknown recipe' };
     const r = this.reg.recipes[ri]!;
+    if (r.minEra > this.era) return { ok: false, error: 'Nobody knows how to make that yet in this era' };
     if (r.station && !this.nearbyStations(p).has(r.station)) return { ok: false, error: `Needs a ${r.station} nearby` };
     let made = 0;
     for (let t = 0; t < times; t++) {
@@ -502,14 +598,126 @@ export class Game {
         if (!made) return { ok: false, error: 'Inventory full' };
         break;
       }
-      for (const inp of r.inputs) removeItem(p.inventory, this.reg.itemIdx(inp.item)!, inp.count);
+      for (const inp of r.inputs) {
+        const ii = this.reg.itemIdx(inp.item)!;
+        removeItem(p.inventory, ii, inp.count);
+        if (p.fx.craftRefund > 0 && this.rng.chance(p.fx.craftRefund)) addItem(p.inventory, ii, 1, this.reg.items[ii]!.maxStack);
+      }
       addItem(p.inventory, out, r.output.count, this.reg.items[out]!.maxStack);
       made++;
     }
     if (!made) return { ok: false, error: 'Missing ingredients' };
     p.stats.crafted += made;
+    this.gainXp(p, 'crafting', 3 * made);
     p.rev++;
     return { ok: true };
+  }
+
+  // ------------------------------------------------------------------ combat
+  private attack(p: Player, c: import('./creatures.ts').Creature, item: import('../content/schemas.ts').ItemDef | null): ActionResult {
+    const w = item?.weapon;
+    const speed = w?.speed ?? (item?.tool ? item.tool.speed * 0.7 : 2);
+    p.nextSwing = this.now + 1000 / speed;
+    p.swingUntil = this.now + 300;
+    p.stamina = Math.max(0, p.stamina - 2);
+    const dx = c.x - p.x;
+    const dy = c.y - p.y;
+    p.facing = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 1 : 2) : dy < 0 ? 3 : 0;
+    const base = w?.damage ?? (item?.tool ? 3 + item.tool.power / 8 : 3);
+    const dmg = base * (1 + p.fx.damage) * (p.stamina > 5 ? 1 : 0.5);
+    const r = this.creatures.hit(c, dmg, p, this.now);
+    p.rev++;
+    if (r.killed) {
+      const s = this.reg.species[c.sp]!;
+      p.stats.kills = (p.stats.kills ?? 0) + 1;
+      if (s.boss) p.stats.bosses = (p.stats.bosses ?? 0) + 1;
+      this.gainXp(p, 'hunting', Math.max(2, Math.round(c.maxHp / 5)));
+      let lost = 0;
+      for (const d of r.drops) {
+        const ii = this.reg.itemIdx(d.item);
+        if (ii === undefined) continue;
+        const max = this.reg.items[ii]!.maxStack;
+        let n = d.count;
+        while (n > 0 && canFit(p.inventory, ii, 1, max)) {
+          addItem(p.inventory, ii, 1, max);
+          n--;
+        }
+        lost += n;
+      }
+      if (lost) return { ok: true, error: 'Inventory full: some loot was left behind' };
+    }
+    return { ok: true };
+  }
+
+  // ------------------------------------------------------------------ skills
+  gainXp(p: Player, branch: SkillBranch, amount: number): void {
+    const before = skillLevel(p.xp[branch]);
+    p.xp[branch] += amount;
+    p.rev++;
+    const after = skillLevel(p.xp[branch]);
+    if (after > before) this.hooks.event('player.level_up', 'info', `${p.name} reached ${branch} level ${after}.`, { player: p.name, branch, level: after });
+  }
+
+  skillPoints(p: Player): number {
+    let total = 0;
+    for (const b of SKILL_BRANCHES) total += skillLevel(p.xp[b]);
+    let spent = 0;
+    for (const k of p.perks) spent += this.reg.skills[this.reg.skillIdx(k)!]?.cost ?? 0;
+    return total - spent;
+  }
+
+  private effectsOf(perks: string[]): Required<SkillEffects> {
+    const fx: Required<SkillEffects> = { gatherSpeed: 0, damage: 0, maxHp: 0, maxStamina: 0, hungerRate: 0, defense: 0, yieldChance: 0, craftRefund: 0, regen: 0, tameChance: 0 };
+    for (const k of perks) {
+      const def = this.reg.skills[this.reg.skillIdx(k) ?? -1];
+      if (!def) continue;
+      for (const [key, v] of Object.entries(def.effects)) fx[key as keyof SkillEffects] += v ?? 0;
+    }
+    fx.hungerRate = Math.max(-0.9, fx.hungerRate);
+    fx.yieldChance = Math.min(1, fx.yieldChance);
+    fx.craftRefund = Math.min(0.9, fx.craftRefund);
+    return fx;
+  }
+
+  private applyPerks(p: Player): void {
+    p.fx = this.effectsOf(p.perks);
+    p.maxHp = 100 + p.fx.maxHp;
+    p.maxStamina = 100 + p.fx.maxStamina;
+    p.hp = Math.min(p.hp, p.maxHp);
+    p.stamina = Math.min(p.stamina, p.maxStamina);
+  }
+
+  private unlock(p: Player, id: string): ActionResult {
+    const k = this.reg.skillIdx(id);
+    if (k === undefined) return { ok: false, error: 'Unknown skill' };
+    const def = this.reg.skills[k]!;
+    if (p.perks.includes(id)) return { ok: false, error: 'Already learned' };
+    if (skillLevel(p.xp[def.branch]) < def.level) return { ok: false, error: `Needs ${def.branch} level ${def.level}` };
+    const missing = def.requires.filter((r) => !p.perks.includes(r));
+    if (missing.length) return { ok: false, error: `Learn ${missing.map((m) => this.reg.skills[this.reg.skillIdx(m)!]!.name).join(', ')} first` };
+    if (this.skillPoints(p) < def.cost) return { ok: false, error: 'Not enough skill points' };
+    p.perks.push(id);
+    this.applyPerks(p);
+    p.rev++;
+    this.hooks.event('player.skill', 'info', `${p.name} learned ${def.name}.`, { player: p.name, skill: id });
+    return { ok: true };
+  }
+
+  // ------------------------------------------------------------------ world entities
+  saveEntities(): { creatures: CreatureSave } {
+    return { creatures: this.creatures.save() };
+  }
+
+  loadEntities(data: { creatures?: CreatureSave } | null): void {
+    this.creatures.load(data?.creatures);
+  }
+
+  /** Called by the owner as the world clock advances. */
+  setClock(day: number, timeOfDay: number, era: number): void {
+    this.era = era;
+    this.creatures.era = era;
+    this.creatures.day = day;
+    this.creatures.timeOfDay = timeOfDay;
   }
 
   // ------------------------------------------------------------------ views
@@ -527,6 +735,8 @@ export class Game {
       hp: Math.round(p.hp), maxHp: p.maxHp, stamina: Math.round(p.stamina), maxStamina: p.maxStamina, hunger: Math.round(p.hunger),
       inventory: p.inventory.map((s) => (s ? { item: this.reg.items[s.item]!.id, count: s.count } : null)),
       selected: p.selected, dead: p.dead, respawnIn: p.dead ? Math.max(0, Math.ceil((p.respawnAt - this.now) / 1000)) : 0, mode: p.mode,
+      xp: { ...p.xp }, perks: [...p.perks], points: this.skillPoints(p), armor: p.armor !== null ? this.reg.items[p.armor]!.id : null,
+      defense: Math.round(this.defenseOf(p)),
     };
   }
 

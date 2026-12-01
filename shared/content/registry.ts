@@ -4,7 +4,7 @@
 import type { z } from 'zod';
 import {
   ContentPackSchema, type BlockDef, type ContentPack, type FloorDef, type ItemDef, type LiquidDef, type RecipeDef, type SpeciesDef,
-  type SurfaceBiomeDef,
+  type SurfaceBiomeDef, type SkillDef,
 } from './schemas.ts';
 
 export interface RegistryDTO {
@@ -16,6 +16,7 @@ export interface RegistryDTO {
   recipes: RecipeDef[];
   biomes: SurfaceBiomeDef[];
   species: SpeciesDef[];
+  skills: SkillDef[];
   worldgen: NonNullable<ContentPack['worldgen']>;
   starterKit: NonNullable<ContentPack['starterKit']>;
 }
@@ -57,6 +58,7 @@ export class ContentRegistry {
   private recipeT = new Table<RecipeDef>();
   private biomeT = new Table<SurfaceBiomeDef>();
   private speciesT = new Table<SpeciesDef>();
+  private skillT = new Table<SkillDef>();
   worldgen!: NonNullable<ContentPack['worldgen']>;
   starterKit: NonNullable<ContentPack['starterKit']> = [];
 
@@ -89,6 +91,14 @@ export class ContentRegistry {
   }
   get species(): SpeciesDef[] {
     return this.speciesT.list;
+  }
+
+  get skills(): SkillDef[] {
+    return this.skillT.list;
+  }
+
+  skillIdx(id: string): number | undefined {
+    return this.skillT.idx(id);
   }
 
   blockIdx(id: string): number | undefined {
@@ -136,6 +146,7 @@ export class ContentRegistry {
     for (const r of dto.recipes) reg.recipeT.add(r);
     for (const b of dto.biomes) reg.biomeT.add(b);
     for (const s of dto.species) reg.speciesT.add(s);
+    for (const s of dto.skills ?? []) reg.skillT.add(s);
     reg.worldgen = dto.worldgen;
     reg.starterKit = dto.starterKit;
     reg.finalize();
@@ -151,6 +162,7 @@ export class ContentRegistry {
     for (const r of pack.recipes) this.recipeT.add(r);
     for (const b of pack.biomes) this.biomeT.add(b);
     for (const s of pack.species) this.speciesT.add(s);
+    for (const s of pack.skills) this.skillT.add(s);
     if (pack.worldgen) this.worldgen = pack.worldgen;
     if (pack.starterKit) this.starterKit = pack.starterKit;
   }
@@ -198,6 +210,7 @@ export class ContentRegistry {
       for (const d of s.drops) this.req('item', d.item, `Species "${s.id}" drop`);
       if (s.group[0] > s.group[1]) throw new Error(`Species "${s.id}" group min must be <= max`);
     }
+    for (const k of this.skills) for (const r of k.requires) if (this.skillT.idx(r) === undefined) throw new Error(`Skill "${k.id}" requires unknown skill "${r}"`);
   }
 
   /** Items dropped when a block (or floor) breaks: explicit drops, else its own item. */
@@ -220,7 +233,7 @@ export class ContentRegistry {
   toDTO(): RegistryDTO {
     return {
       packs: [...this.packs], blocks: [...this.blocks], floors: [...this.floors], liquids: [...this.liquids], items: [...this.items],
-      recipes: [...this.recipes], biomes: [...this.biomes], species: [...this.species], worldgen: this.worldgen, starterKit: this.starterKit,
+      recipes: [...this.recipes], biomes: [...this.biomes], species: [...this.species], skills: [...this.skills], worldgen: this.worldgen, starterKit: this.starterKit,
     };
   }
 }

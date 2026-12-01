@@ -136,6 +136,10 @@ export const ItemSchema = z.object({
     })
     .optional(),
   food: z.object({ hunger: z.number().min(0).max(100), health: z.number().min(0).max(100).default(0) }).optional(),
+  /** Melee weapon stats (tools without this deal a little damage based on their power). */
+  weapon: z.object({ damage: z.number().min(1).max(500), speed: z.number().min(0.3).max(5).default(1.6), reach: z.number().min(1).max(6).default(1.8) }).optional(),
+  /** Worn armour: damage taken is reduced by defense / (defense + 20). */
+  armor: z.object({ defense: z.number().min(0).max(200), warmth: z.number().min(0).max(10).default(0) }).optional(),
   /** Icon drawing hint for non-block items. */
   icon: z.string().max(48).optional(),
   color: hexColor.optional(),
@@ -148,6 +152,8 @@ export const RecipeSchema = z.object({
   inputs: z.array(z.object({ item: id, count: z.number().int().min(1).max(999) })).min(1),
   /** Required nearby station capability (blocks with `station`). Omit for hand crafting. */
   station: id.optional(),
+  /** First world era in which this recipe is known (metal tools come long after the stone age). */
+  minEra: z.number().int().min(1).max(20).default(1),
 });
 export type RecipeDef = z.infer<typeof RecipeSchema>;
 
@@ -246,6 +252,40 @@ export const SpeciesSchema = z.object({
 });
 export type SpeciesDef = z.infer<typeof SpeciesSchema>;
 
+export const SKILL_BRANCHES = ['gathering', 'hunting', 'crafting', 'building', 'survival'] as const;
+export type SkillBranch = (typeof SKILL_BRANCHES)[number];
+
+/** Perk effects add up across unlocked skills. Multipliers are fractions (+0.15 = 15 % more). */
+export const SkillEffectsSchema = z.object({
+  gatherSpeed: z.number().min(-1).max(5).optional(),
+  damage: z.number().min(-1).max(5).optional(),
+  maxHp: z.number().min(-100).max(500).optional(),
+  maxStamina: z.number().min(-100).max(500).optional(),
+  hungerRate: z.number().min(-0.9).max(2).optional(),
+  defense: z.number().min(0).max(100).optional(),
+  yieldChance: z.number().min(0).max(1).optional(),
+  craftRefund: z.number().min(0).max(0.9).optional(),
+  regen: z.number().min(0).max(5).optional(),
+  tameChance: z.number().min(0).max(1).optional(),
+});
+export type SkillEffects = z.infer<typeof SkillEffectsSchema>;
+
+export const SkillSchema = z.object({
+  id,
+  name: z.string().min(1).max(48),
+  description: z.string().max(300).default(''),
+  branch: z.enum(SKILL_BRANCHES),
+  /** Skill points it costs. */
+  cost: z.number().int().min(1).max(10).default(1),
+  /** Minimum level in its branch. */
+  level: z.number().int().min(0).max(50).default(0),
+  requires: z.array(id).default([]),
+  effects: SkillEffectsSchema.default({}),
+  /** Grid position in the tree view (column = tier). */
+  tier: z.number().int().min(0).max(10).default(0),
+});
+export type SkillDef = z.infer<typeof SkillSchema>;
+
 export const ContentPackSchema = z.object({
   schemaVersion: z.literal(CONTENT_SCHEMA_VERSION),
   id,
@@ -259,6 +299,7 @@ export const ContentPackSchema = z.object({
   recipes: z.array(RecipeSchema).default([]),
   biomes: z.array(SurfaceBiomeSchema).default([]),
   species: z.array(SpeciesSchema).default([]),
+  skills: z.array(SkillSchema).default([]),
   worldgen: WorldGenSchema.optional(),
   /** Items a new character starts with. */
   starterKit: z.array(z.object({ item: id, count: z.number().int().min(1).max(9999) })).optional(),

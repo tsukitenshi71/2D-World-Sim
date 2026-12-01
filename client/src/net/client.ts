@@ -9,6 +9,12 @@ import {
   BIN_CHUNKS, decodeBinary, type ClientInfo, type ClientMessage, type ServerMessage, type SimStatus, type WorldEvent, type WorldMeta,
 } from '../../../shared/protocol.ts';
 
+export interface CreatureSnap {
+  t: number;
+  z: number;
+  list: number[];
+}
+
 export type ConnStatus = 'connecting' | 'online' | 'offline';
 
 export interface ClientState {
@@ -78,6 +84,9 @@ export class WorldClient {
   have = new Set<number>();
   players: PlayerSnap = { t: 0, list: [] };
   damage = new Map<number, number>();
+  /** latest creature snapshot (flat groups of 6, see CreatureSystem.encode) */
+  creatures: CreatureSnap = { t: 0, z: 0, list: [] };
+  protected creatureListeners = new Set<(s: CreatureSnap) => void>();
   readonly view: 'game' | 'widget' | 'dashboard';
   readonly offline: boolean;
   protected ws: WebSocket | null = null;
@@ -112,6 +121,16 @@ export class WorldClient {
   onEvent(fn: EventListener): () => void {
     this.eventListeners.add(fn);
     return () => this.eventListeners.delete(fn);
+  }
+
+  onCreatures(fn: (s: CreatureSnap) => void): () => void {
+    this.creatureListeners.add(fn);
+    return () => this.creatureListeners.delete(fn);
+  }
+
+  protected emitCreatures(snap: CreatureSnap): void {
+    this.creatures = snap;
+    for (const l of this.creatureListeners) l(snap);
   }
 
   onPlayers(fn: PlayersListener): () => void {
@@ -228,6 +247,9 @@ export class WorldClient {
         break;
       case 'damage':
         this.damage = new Map(m.list);
+        break;
+      case 'creatures':
+        this.emitCreatures({ t: performance.now(), z: m.z, list: m.list });
         break;
       case 'sim':
         if (this.state.meta) this.state.meta.tick = m.sim.tick;

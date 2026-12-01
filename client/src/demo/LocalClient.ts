@@ -90,7 +90,7 @@ export class LocalClient extends WorldClient {
   }
 
   private status(): SimStatus {
-    return { tick: this.state.meta?.tick ?? 0, speed: this.sim.speed, paused: this.sim.paused, tps: 0, tickMs: 0, lagging: false, population: 0, civilizations: 0, fauna: 0, players: this.game?.players.size ?? 0 };
+    return { tick: this.state.meta?.tick ?? 0, speed: this.sim.speed, paused: this.sim.paused, tps: 0, tickMs: 0, lagging: false, population: 0, civilizations: 0, fauna: this.game?.creatures.list.size ?? 0, players: this.game?.players.size ?? 0 };
   }
 
   private loop(): void {
@@ -109,6 +109,7 @@ export class LocalClient extends WorldClient {
       const cur = dateFromTick(meta.tick, meta.calendar);
       if (cur.seasonIndex !== prev.seasonIndex) this.emit('calendar.season', 'info', `${cur.season} arrives.`);
     }
+    g.setClock(Math.floor(meta.tick / TICKS_PER_DAY), dateFromTick(meta.tick, meta.calendar).timeOfDay, 1);
     if (this.dirty.size) {
       const c = [...this.dirty];
       this.dirty.clear();
@@ -117,6 +118,8 @@ export class LocalClient extends WorldClient {
     if (now - this.lastPush > 50) {
       this.lastPush = now;
       this.emitPlayers({ t: now, list: [...g.players.values()].map((p) => g.view(p)) });
+      const mz = this.state.myId ? g.players.get(this.state.myId)?.z ?? 0 : 0;
+      if (Math.floor(now / 100) !== Math.floor((now - 50) / 100)) this.emitCreatures({ t: now, z: mz, list: g.creatures.encode((c) => c.z === mz, g.now) });
       this.damage = new Map(g.damageList());
       const me = this.state.myId ? g.players.get(this.state.myId) : undefined;
       if (me && me.rev !== this.lastRev) {

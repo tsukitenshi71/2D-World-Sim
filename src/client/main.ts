@@ -216,7 +216,7 @@ function rightClick() {
   const s = session; if (!s?.ready || mode === 'spectator') return;
   const g = s.game, p = g.players.get(s.me); if (!p) return;
   if (mode === 'god') { godTool(false); return; }
-  if (hoverEnt?.kind === 'npc' && !hoverEnt.n.body?.hostile) { if (Math.hypot(hoverEnt.n.body!.x - p.x, hoverEnt.n.body!.y - p.y) > 2.5) { setGoal('talk', 0, 0, 0, hoverEnt.n.id); return; } hud.openDialog(hoverEnt.n.id); return; }
+  if (hoverEnt?.kind === 'npc' && !hoverEnt.n.body?.hostile) { if (Math.hypot(hoverEnt.n.body!.x - p.x, hoverEnt.n.body!.y - p.y) > 2.5) { setGoal('talk', 0, 0, 0, hoverEnt.n.id, undefined, true); return; } hud.openDialog(hoverEnt.n.id); return; }
   if (hoverEnt?.kind === 'creature' && Math.hypot(hoverEnt.c.x - p.x, hoverEnt.c.y - p.y) > 2.8 && !(hoverEnt.c.tamedBy === p.id)) { setGoal('tame', 0, 0, 0, hoverEnt.c.id); return; }
   if (hoverEnt?.kind === 'creature') { if (hoverEnt.c.tamedBy === p.id && !p.inv[p.sel]?.id.match(/meat|berr|fern|kibble|grain|reed|tuber/)) hud.open('beasts'); else s.send({ t: 'tame', target: hoverEnt.c.id }); return; }
   const st = p.inv[p.sel];
@@ -274,11 +274,11 @@ let godSel = 0;
 
 // ------------------------------------------------------------------ click-to-go
 type GoAct = 'hit' | 'attack' | 'place' | 'interact' | 'talk' | 'tame';
-let goTo: { x: number; y: number; z: number; act: GoAct; ent?: number; slot?: number; since: number; lastD: number; stuck: number } | null = null;
-function setGoal(act: GoAct, x: number, y: number, z: number, ent?: number, slot?: number) { goTo = { act, x, y, z, ent, slot, since: performance.now(), lastD: 1e9, stuck: 0 }; }
+let goTo: { x: number; y: number; z: number; act: GoAct; ent?: number; npc?: boolean; slot?: number; since: number; lastD: number; stuck: number } | null = null;
+function setGoal(act: GoAct, x: number, y: number, z: number, ent?: number, slot?: number, npc = false) { goTo = { act, x, y, z, ent, slot, npc, since: performance.now(), lastD: 1e9, stuck: 0 }; }
 function goalPos(g: Session['game']) {
   if (!goTo) return null;
-  if (goTo.act === 'attack' || goTo.act === 'tame') { const c = g.creatures.find((k) => k.id === goTo!.ent && k.hp > 0); if (c) return { x: c.x, y: c.y, z: c.z, r: c.sp.size + 1.2 }; const n = g.realm?.npcs.find((k) => k.id === goTo!.ent && k.body); if (n?.body) return { x: n.body.x, y: n.body.y, z: n.body.z, r: 1.3 }; return null; }
+  if (goTo.act === 'attack' || goTo.act === 'tame') { if (!goTo.npc) { const c = g.creatures.find((k) => k.id === goTo!.ent && k.hp > 0); return c ? { x: c.x, y: c.y, z: c.z, r: c.sp.size + 1.2 } : null; } const n = g.realm?.npcs.find((k) => k.id === goTo!.ent && k.body && k.alive); return n?.body ? { x: n.body.x, y: n.body.y, z: n.body.z, r: 1.3 } : null; }
   if (goTo.act === 'talk') { const n = g.realm?.npcs.find((k) => k.id === goTo!.ent && k.body); return n?.body ? { x: n.body.x, y: n.body.y, z: n.body.z, r: 2 } : null; }
   return { x: goTo.x + 0.5, y: goTo.y + 0.5, z: goTo.z, r: 0 };
 }
@@ -390,7 +390,7 @@ function frame(s: Session, dt: number, t: number) {
     if (ent && (ent.kind === 'creature' ? ent.c.tamedBy !== p.id : ent.n.body?.hostile || ent.n.civ !== p.civ)) {
       const ex = ent.kind === 'creature' ? ent.c.x : ent.n.body!.x, ey = ent.kind === 'creature' ? ent.c.y : ent.n.body!.y;
       const size = ent.kind === 'creature' ? ent.c.sp.size : 0.3;
-      if (Math.hypot(ex - p.x, ey - p.y) > reachW + size + 0.2 && !g.heldItem(p)?.weapon?.ranged) setGoal('attack', 0, 0, 0, ent.kind === 'creature' ? ent.c.id : ent.n.id);
+      if (Math.hypot(ex - p.x, ey - p.y) > reachW + size + 0.2 && !g.heldItem(p)?.weapon?.ranged) setGoal('attack', 0, 0, 0, ent.kind === 'creature' ? ent.c.id : ent.n.id, undefined, ent.kind === 'npc');
       else s.send({ t: 'attack', face: Math.atan2(ey - p.y, ex - p.x) });
     } else if (hover && g.inReach(p, hover.x, hover.y, hover.z)) { goTo = null; s.send({ t: 'hit', x: hover.x, y: hover.y, z: hover.z }); }
     else if (hover && !goTo) setGoal('hit', hover.x, hover.y, hover.z);

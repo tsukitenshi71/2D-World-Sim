@@ -647,7 +647,7 @@ export class Game {
   }
 
   damagePlayer(p: Player, dmg: number, cause: string, from?: { x: number; y: number }) {
-    if (p.hp <= 0 || p.dodge > 0) return;
+    if (p.hp <= 0 || p.dodge > 0 || p.buffs.spawnShield) return;
     let d = dmg;
     if (cause === 'attack') {
       d = Math.max(1, dmg - this.defense(p) * 0.6);
@@ -860,7 +860,7 @@ function setRespawn(g: Game, p: Player) { p.respawnAt = g.t + 5; }
 function respawn(g: Game, p: Player) {
   const [x, y, z] = p.spawn;
   p.x = x; p.y = y; p.z = Math.max(z, g.world.groundAt(Math.floor(x), Math.floor(y)) + 1);
-  p.hp = p.maxHp * 0.6; p.hunger = Math.max(p.hunger, 50); p.thirst = Math.max(p.thirst, 50); p.warmth = 80; p.stamina = 100; p.respawnAt = undefined;
+  p.hp = p.maxHp * 0.6; p.buffs.spawnShield = g.t + 6; p.hunger = Math.max(p.hunger, 50); p.thirst = Math.max(p.thirst, 50); p.warmth = 80; p.stamina = 100; p.respawnAt = undefined;
 }
 
 const NAMES = ['Ash', 'Bramble', 'Cinder', 'Dusk', 'Ember', 'Flint', 'Gale', 'Hollow', 'Iris', 'Juniper', 'Kestrel', 'Loam', 'Moss', 'Nettle', 'Onyx', 'Pebble', 'Quill', 'Rook', 'Sage', 'Thistle', 'Umber', 'Vesper', 'Wren', 'Yarrow', 'Zephyr'];

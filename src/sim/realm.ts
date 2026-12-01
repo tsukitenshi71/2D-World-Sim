@@ -16,7 +16,7 @@ export interface Npc {
   parents: number[]; partner: number | null; children: number[]; home: number; mood: number; hunger: number;
   opinion: Record<string, number>; memory: string[]; ambition: string; traits: string[]; kills: number; famous: boolean;
   // embodiment (only while near a player)
-  body: { x: number; y: number; z: number; face: number; anim: 'idle' | 'walk' | 'attack'; animT: number; goal: [number, number] | null; task: string; hp: number; hostile: boolean; atk: number; path?: [number, number][] } | null;
+  body: { x: number; y: number; z: number; face: number; anim: 'idle' | 'walk' | 'attack'; animT: number; goal: [number, number] | null; task: string; hp: number; hostile: boolean; atk: number; path?: [number, number][]; since?: number } | null;
 }
 export interface Building { kind: string; x: number; y: number; z: number; hp: number }
 export interface Personality { military: number; growth: number; tech: number; economy: number }
@@ -656,14 +656,44 @@ export class Realm {
   stepBody(g: Game, civ: Civ, n: Npc, dt: number, players: Player[]) {
     const b = n.body!;
     b.atk = Math.max(0, b.atk - dt);
+    // under attack: fighters engage raiders, everyone else runs to the hearth
+    if (!b.hostile) {
+      let foe: Npc | null = null, fd = 12;
+      for (const o of this.npcs) if (o.body?.hostile && o.alive && o.civ !== n.civ) { const d = Math.hypot(o.body.x - b.x, o.body.y - b.y); if (d < fd) { fd = d; foe = o; } }
+      if (foe) {
+        const fb = foe.body!;
+        if (n.job === 'soldier' || n.job === 'hunter' || (n.job !== 'child' && n.job !== 'elder' && n.traits.includes('brave'))) {
+          b.face = Math.atan2(fb.y - b.y, fb.x - b.x);
+          if (fd > 1.2) this.walk(g, b, b.face, 2.4, dt);
+          else if (b.atk <= 0) {
+            b.atk = 1.1; b.anim = 'attack'; b.animT = g.t;
+            fb.hp -= 5 * (0.6 + n.skill) * (ERAS[this.era - 1]?.warMult ?? 1);
+            g.fx.push({ kind: 'dmg', x: fb.x, y: fb.y, z: fb.z + 2, t: g.t, data: Math.round(5 * (0.6 + n.skill)) });
+            if (fb.hp <= 0) { this.death(g, foe, `defending ${civ.name}`); n.kills++; this.civs[foe.civ].soldiers = Math.max(0, this.civs[foe.civ].soldiers - 1); if (this.war?.active) this.civs[foe.civ].warScore -= 3; if (n.kills >= 3 && !n.famous) { n.famous = true; this.history.record(g, 'hero', `${n.name} became a hero of the ${civ.name}, felling ${n.kills} raiders.`); } }
+          }
+          return;
+        }
+        const hx = civ.home[0] + 0.5, hy = civ.home[1] + 0.5;
+        if (Math.hypot(hx - b.x, hy - b.y) > 1.5) { b.face = Math.atan2(hy - b.y, hx - b.x); this.walk(g, b, b.face, 2.6, dt); }
+        else b.anim = 'idle';
+        return;
+      }
+    }
     // hostile raiders (Great War) hunt players and clan villagers
     if (b.hostile) {
-      let tgt: { x: number; y: number } | null = null, td = 1e9;
-      for (const p of players) { const d = Math.hypot(p.x - b.x, p.y - b.y); if (p.hp > 0 && d < td) { td = d; tgt = p; } }
+      if (g.t - (b.since ?? g.t) > g.cfg.dayLengthSec / 12) { n.body = null; return; } // the war party falls back
+      let tgt: { x: number; y: number } | null = null, td = 1e9, victim: Npc | null = null;
+      for (const p of players) { const d = Math.hypot(p.x - b.x, p.y - b.y); if (p.hp > 0 && !p.buffs.spawnShield && d < td) { td = d; tgt = p; } }
+      for (const o of this.npcs) if (o.body && !o.body.hostile && o.alive && o.civ !== n.civ) { const d = Math.hypot(o.body.x - b.x, o.body.y - b.y); if (d < td) { td = d; tgt = o.body; victim = o; } }
       if (tgt) {
         b.face = Math.atan2(tgt.y - b.y, tgt.x - b.x);
         if (td > 1.2) { this.walk(g, b, b.face, 2.6, dt); }
-        else if (b.atk <= 0) { b.atk = 1.2; b.anim = 'attack'; b.animT = g.t; const p = tgt as Player; setTimeout0(() => { if (Math.hypot(p.x - b.x, p.y - b.y) < 1.8) g.damagePlayer(p, 7 * (ERAS[this.era - 1]?.warMult ?? 1), 'attack', b); }); }
+        else if (b.atk <= 0) {
+          b.atk = 1.2; b.anim = 'attack'; b.animT = g.t;
+          const dmg = 7 * (ERAS[this.era - 1]?.warMult ?? 1);
+          if (victim) { const vb = victim.body!; vb.hp -= dmg; g.fx.push({ kind: 'dmg', x: vb.x, y: vb.y, z: vb.z + 2, t: g.t, data: Math.round(dmg) }); if (vb.hp <= 0) { this.death(g, victim, `an ${this.civs[n.civ].adj} raid`); g.log('war', `${victim.name} fell defending the camp.`, { important: true }); } }
+          else { const p = tgt as Player; setTimeout0(() => { if (Math.hypot(p.x - b.x, p.y - b.y) < 1.8) g.damagePlayer(p, dmg, 'attack', b); }); }
+        }
       }
       return;
     }
@@ -795,16 +825,20 @@ export class Realm {
   }
   raid(g: Game, from: Civ, n: number) {
     const home = this.civs[0].home;
+    const present = this.npcs.filter((x) => x.body?.hostile && x.alive).length;
+    // war parties are real soldiers who march over; never more than six at the camp at once
+    const soldiers = this.npcs.filter((x) => x.alive && x.civ === from.id && x.job === 'soldier' && !x.body?.hostile);
+    const size = Math.min(n, soldiers.length, 6 - present);
+    if (size <= 0) return;
     const a = Math.atan2(from.home[1] - home[1], from.home[0] - home[0]);
-    for (let i = 0; i < n; i++) {
-      const s = this.birth(g, from, null, null, 20); s.job = 'soldier';
+    for (let i = 0; i < size; i++) {
+      const s = soldiers[i];
       const x = home[0] + Math.cos(a) * 14 + (this.rng.next() - 0.5) * 4, y = home[1] + Math.sin(a) * 14 + (this.rng.next() - 0.5) * 4;
       if (!g.world.inside(Math.floor(x), Math.floor(y))) continue;
-      s.body = { x, y, z: g.world.groundAt(Math.floor(x), Math.floor(y)) + 1, face: a + Math.PI, anim: 'walk', animT: 0, goal: null, task: 'raid', hp: 30 * (ERAS[this.era - 1]?.warMult ?? 1), hostile: true, atk: 0 };
+      s.body = { x, y, z: g.world.groundAt(Math.floor(x), Math.floor(y)) + 1, face: a + Math.PI, anim: 'walk', animT: g.t, goal: null, task: 'raid', hp: 24 * (ERAS[this.era - 1]?.warMult ?? 1), hostile: true, atk: 0, since: g.t };
     }
-    g.log('war', `A ${from.adj} war party is attacking Riverstone!`, { important: true });
+    g.log('war', `${/^[AEIOU]/.test(from.adj) ? 'An' : 'A'} ${from.adj} war party is attacking Riverstone!`, { important: true });
   }
-
   endWar(g: Game, standing: Civ[]) {
     const w = this.war!; w.active = false;
     const ranking = standing.sort((x, y) => y.warScore - x.warScore);

@@ -108,7 +108,7 @@ const SIZES = [
   ['large', '1024 × 1024 — needs a strong PC'],
 ];
 
-const defaults = () => ({ name: 'New World', seed: '', size: 'small', caveLevels: 3, waterLevel: 0.2, mountains: 0.12, temperatureOffset: 0, moistureOffset: 0, daysPerSeason: 10 });
+const defaults = () => ({ name: 'New World', seed: '', size: 'small', caveLevels: 3, waterLevel: 0.2, mountains: 0.12, temperatureOffset: 0, moistureOffset: 0, daysPerSeason: 91 });
 
 function NewWorldTab({ run, disabled }: { run: Run; disabled: boolean }) {
   const [v, setV] = useState<Record<string, any>>(defaults);
@@ -131,7 +131,7 @@ function NewWorldTab({ run, disabled }: { run: Run; disabled: boolean }) {
       <label>Mountains: {Math.round(v.mountains * 100)}%<input type="range" min={0} max={0.35} step={0.01} value={v.mountains} onChange={(e) => set('mountains', Number(e.target.value))} /></label>
       <label>Climate: {v.temperatureOffset > 0 ? 'warmer' : v.temperatureOffset < 0 ? 'colder' : 'temperate'}<input type="range" min={-0.3} max={0.3} step={0.02} value={v.temperatureOffset} onChange={(e) => set('temperatureOffset', Number(e.target.value))} /></label>
       <label>Rainfall: {v.moistureOffset > 0 ? 'wetter' : v.moistureOffset < 0 ? 'drier' : 'normal'}<input type="range" min={-0.3} max={0.3} step={0.02} value={v.moistureOffset} onChange={(e) => set('moistureOffset', Number(e.target.value))} /></label>
-      <label>Days per season<input type="number" min={1} max={90} value={v.daysPerSeason} onChange={(e) => set('daysPerSeason', Number(e.target.value))} /></label>
+      <label>Days per season<input type="number" min={1} max={120} value={v.daysPerSeason} onChange={(e) => set('daysPerSeason', Number(e.target.value))} /></label>
       <p className="muted small">The current world is saved and keeps running state; you can switch back at any time.</p>
       <button className="btn primary" disabled={disabled}>Create world</button>
     </form>

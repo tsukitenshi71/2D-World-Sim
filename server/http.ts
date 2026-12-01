@@ -62,7 +62,7 @@ const CreateWorldSchema = z.object({
   mountains: z.number().min(0).max(0.4).default(0.12),
   temperatureOffset: z.number().min(-0.3).max(0.3).default(0),
   moistureOffset: z.number().min(-0.3).max(0.3).default(0),
-  daysPerSeason: z.number().int().min(1).max(90).default(10),
+  daysPerSeason: z.number().int().min(1).max(120).default(91),
 });
 
 export function createHandler(host: WorldHost, net: NetHub, paths: Paths, shutdown: (reason: string) => void) {

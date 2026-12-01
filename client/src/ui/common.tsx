@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { SPEEDS, dateFromTick, daylight, type WorldDate } from '../../../shared/sim/clock.ts';
+import { DEFAULT_DAYS_PER_SEASON, SPEEDS, dateFromTick, daylight, type WorldDate } from '../../../shared/sim/clock.ts';
 import type { WorldEvent } from '../../../shared/protocol.ts';
 import type { ClientState, WorldClient } from '../net/client.ts';
 import { mapPalette, mapPixel } from '../../../shared/game/map.ts';
@@ -77,7 +77,7 @@ export function HostBadge({ s }: { s: ClientState }) {
 
 const SEV_ICON: Record<string, string> = { info: '•', important: '★', critical: '⚠' };
 export function EventList({ events, limit = 50, s }: { events: WorldEvent[]; limit?: number; s: ClientState }) {
-  const cal = s.meta?.calendar ?? { daysPerSeason: 10 };
+  const cal = s.meta?.calendar ?? { daysPerSeason: DEFAULT_DAYS_PER_SEASON };
   if (!events.length) return <div className="muted small pad">No history yet.</div>;
   return (
     <ul className="events">

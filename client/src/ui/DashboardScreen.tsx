@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { WorldEvent } from '../../../shared/protocol.ts';
-import { dateFromTick, formatDate } from '../../../shared/sim/clock.ts';
+import { DEFAULT_DAYS_PER_SEASON, dateFromTick, formatDate } from '../../../shared/sim/clock.ts';
 import type { WorldClient } from '../net/client.ts';
 import { useClientState } from '../net/hooks.ts';
 import { api, type HostStatus } from './api.ts';
@@ -72,7 +72,7 @@ export function DashboardScreen({ client }: { client: WorldClient }) {
     return () => clearTimeout(t);
   }, [q, sev, s.events.length, s.meta?.id]);
 
-  const cal = s.meta?.calendar ?? { daysPerSeason: 10 };
+  const cal = s.meta?.calendar ?? { daysPerSeason: DEFAULT_DAYS_PER_SEASON };
   const land = biomes ? 1 - (biomes.biomes.find((b) => b.id === 'water')?.tiles ?? 0) / biomes.total : 0;
 
   return (

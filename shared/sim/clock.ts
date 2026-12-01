@@ -2,7 +2,11 @@
 // handled by the host loop (BASE_TICKS_PER_SECOND × speed).
 
 export const BASE_TICKS_PER_SECOND = 10;
-export const TICKS_PER_DAY = 240; // 24 real seconds per day at 1x
+/** One in-game day lasts 15 real minutes at 1x speed. */
+export const DAY_REAL_SECONDS = 15 * 60;
+export const TICKS_PER_DAY = DAY_REAL_SECONDS * BASE_TICKS_PER_SECOND;
+/** 4 × 91 = 364-day years, so one 7-year era cycle is ~26.5 real days at 1x. */
+export const DEFAULT_DAYS_PER_SEASON = 91;
 export const SEASONS = ['Spring', 'Summer', 'Autumn', 'Winter'] as const;
 export type Season = (typeof SEASONS)[number];
 

@@ -39,6 +39,10 @@ export const SpriteSchema = z.object({
   facing: z.enum(['left', 'right']).default('right'),
   /** The image already contains a ground shadow. */
   shadow: z.boolean().default(false),
+  /** Draw scale relative to the image's native pixels (32 px = one tile). */
+  scale: z.number().min(0.25).max(6).default(1),
+  /** Multiply tint for variants (bosses, alphas) that reuse another species' art. */
+  tint: hexColor.optional(),
   credit: z.string().min(1).max(200),
   license: z.string().min(1).max(60),
   source: z.string().max(300).optional(),
@@ -222,7 +226,14 @@ export const SpeciesSchema = z.object({
   /** A unique, world-level boss creature (few per world, special loot, announced events). */
   boss: z.boolean().default(false),
   aquatic: z.boolean().default(false),
+  /** Spawns on land next to water (crocs, frogs, turtles). */
+  nearWater: z.boolean().default(false),
+  flying: z.boolean().default(false),
   nocturnal: z.boolean().default(false),
+  /** World levels it lives on: 0 = surface, 1.. = cave levels. */
+  levels: z.array(z.number().int().min(0).max(8)).min(1).default([0]),
+  /** How it treats players: passive (flees), defensive (fights back), territorial (attacks when close), aggressive (hunts). */
+  temper: z.enum(['passive', 'defensive', 'territorial', 'aggressive']).optional(),
   /** Group size when spawned (pack/herd). */
   group: z.tuple([z.number().int().min(1).max(60), z.number().int().min(1).max(60)]).default([1, 1]),
   /** Real-world period and body length, shown in the bestiary. */

@@ -6,7 +6,7 @@ import { generateWorld } from '../../../shared/game/gen.ts';
 import { PHYS_DT, type Appearance, type MoveInput } from '../../../shared/game/player.ts';
 import { defaultGenParams, type WorldGenParams } from '../../../shared/game/world.ts';
 import type { ClientMessage, SimStatus, WorldEvent, WorldMeta } from '../../../shared/protocol.ts';
-import { BASE_TICKS_PER_SECOND, dateFromTick } from '../../../shared/sim/clock.ts';
+import { BASE_TICKS_PER_SECOND, DEFAULT_DAYS_PER_SEASON, TICKS_PER_DAY, dateFromTick } from '../../../shared/sim/clock.ts';
 import corePack from '../../../content/packs/core/pack.json';
 import { WorldClient, characterKey } from '../net/client.ts';
 
@@ -36,7 +36,7 @@ export class LocalClient extends WorldClient {
       const ts = new Date().toISOString();
       const meta: WorldMeta = {
         id: `demo_${p.seed}`, name, kind: 'layered', width: p.width, height: p.height, levels: world.levels, params: p,
-        calendar: { daysPerSeason: 10 }, tick: Math.round(240 * 0.1), spawn: report.spawn, createdAt: ts, updatedAt: ts,
+        calendar: { daysPerSeason: DEFAULT_DAYS_PER_SEASON }, tick: Math.round(TICKS_PER_DAY * 0.1), spawn: report.spawn, createdAt: ts, updatedAt: ts,
         parentWorldId: null, parentSnapshotId: null, origin: 'generated',
       };
       this.world = world;

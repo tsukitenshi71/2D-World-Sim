@@ -11,7 +11,7 @@ import { PHYS_DT, PHYS_HZ, type Appearance, type MoveInput } from '../shared/gam
 import { renderMap } from '../shared/game/map.ts';
 import { CHUNK_BYTES, TileWorld, defaultGenParams, type WorldGenParams } from '../shared/game/world.ts';
 import { BIN_CHUNKS, encodeBinary, type ChunksFrameHeader, type EventSeverity, type ServerMessage, type SimStatus, type WorldEvent, type WorldMeta } from '../shared/protocol.ts';
-import { BASE_TICKS_PER_SECOND, SPEEDS, dateFromTick, formatDate } from '../shared/sim/clock.ts';
+import { BASE_TICKS_PER_SECOND, DEFAULT_DAYS_PER_SEASON, SPEEDS, dateFromTick, formatDate } from '../shared/sim/clock.ts';
 import type { HostConfig } from './config.ts';
 import { encodePng } from './png.ts';
 import type { Palette, SimState, WorldStore } from './store.ts';
@@ -166,7 +166,7 @@ export class WorldHost {
       const ts = new Date().toISOString();
       const meta: WorldMeta = {
         id: makeWorldId(), name: opts.name, kind: 'layered', width: params.width, height: params.height, levels: world.levels, params,
-        calendar: { daysPerSeason: opts.daysPerSeason ?? 10 }, tick: 0, spawn, createdAt: ts, updatedAt: ts,
+        calendar: { daysPerSeason: opts.daysPerSeason ?? DEFAULT_DAYS_PER_SEASON }, tick: 0, spawn, createdAt: ts, updatedAt: ts,
         parentWorldId: null, parentSnapshotId: null, origin: 'generated',
       };
       this.store.createWorld(meta, world, this.palette, { speed: 1, paused: false });

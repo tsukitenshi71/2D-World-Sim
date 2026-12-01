@@ -1,0 +1,11 @@
+spritekiln: 1
+name: survivor_b
+extends: ../survivor/survivor.yaml
+brief:
+  summary: a survivor with dark skin, red hair and a teal headband
+  head: as the survivor
+materials:
+  cloth: {ramp: tunic}
+  band: {ramp: teal}
+  hair: {ramp: hairred}
+  skin: {ramp: skin3, gamma: 0.75}

@@ -1,0 +1,179 @@
+spritekiln: 1
+name: raptor
+kind: character
+size: 96
+directions: 8
+mirror: true
+palette: ../../palettes/seventh.yaml
+camera: {pitch: 30, scale: 0.042, center: [0, 0.7, 0]}
+shadow: {rx: 16, ry: 5, alpha: 110}
+brief:
+  summary: a feathered sickle-claw raptor, rust orange with a pale belly and a crimson feather crest and arm fans
+  head: long low snout, yellow eye, crimson crest feathers
+  must_keep: [sickle claw, crest, feathered arms, long stiff tail]
+  simplify: [feathers as a few clumps]
+materials:
+  body: {ramp: raptor}
+  belly: {ramp: raptorb}
+  dark: {ramp: ash}
+  feather: {ramp: feath}
+  claw: {ramp: bone, bands: [2, 5]}
+  eye: {ramp: eye, emissive: true, band: 2}
+  mouth: {ramp: mouth, line: false}
+channels:
+  root: [0, 0, 0]
+  bob: 0
+  pitch: 0
+  neck: 0
+  head_pitch: 0
+  head_yaw: 0
+  jaw: 0
+  tail: 0
+  tail_lift: 0
+  foot_L: [0.14, 0, 0.1]
+  arm: 0
+bones:
+  hips: {parent: root, pos: "[0, 0.72 + bob, 0]", rot: "[pitch, 0, 0]"}
+  chest: {parent: hips, pos: [0, 0.06, 0.38]}
+  neck0: {parent: chest, pos: [0, 0.10, 0.18], rot: "[-0.9 + neck, head_yaw*0.5, 0]"}
+  neck1: {parent: neck0, pos: [0, 0, 0.22], rot: "[0.6, head_yaw*0.5, 0]"}
+  head: {parent: neck1, pos: [0, 0.0, 0.16], rot: "[0.25 + head_pitch, 0, 0]"}
+  jaw: {parent: head, pos: [0, -0.03, 0.02], rot: "[jaw*0.6, 0, 0]"}
+  tail0: {parent: hips, pos: [0, 0.03, -0.25]}
+  tail1: {parent: hips, pos: "[0.10*sin(tail), 0.04 + tail_lift*0.2, -0.56]"}
+  tail2: {parent: hips, pos: "[0.22*sin(tail-0.7), 0.08 + tail_lift*0.4, -0.86]"}
+  tail3: {parent: hips, pos: "[0.32*sin(tail-1.4), 0.12 + tail_lift*0.6, -1.12]"}
+  hip_L: {parent: hips, pos: [0.13, -0.04, 0.02]}
+  shoulder_L: {parent: chest, pos: [0.12, -0.02, 0.08]}
+  legyaw: {parent: root}
+ik:
+  leg_L: {start: hip_L, space: root, target: "foot_L + [0, 0.16, -0.05]", lengths: [0.36, 0.36],
+          pole: [0.0, 0.2, 1.0], pole_space: legyaw, joint: knee_L, end: ankle_L}
+parts:
+  body:
+    material: body
+    space: hips
+    blend: 0.1
+    prims:
+      - ellipsoid: {c: [0, 0.0, 0.0], r: [0.2, 0.23, 0.32]}
+      - ellipsoid: {c: [0, 0.05, 0.34], r: [0.17, 0.2, 0.24]}
+  belly:
+    material: belly
+    space: hips
+    blend: 0.05
+    prims:
+      - ellipsoid: {c: [0, -0.1, 0.18], r: [0.15, 0.13, 0.32]}
+  stripes:
+    material: dark
+    space: hips
+    blend: 0.0
+    prims:
+      - box: {c: [0, 0.2, 0.25], half: [0.12, 0.02, 0.03], rot: [0.2, 0, 0]}
+      - box: {c: [0, 0.2, 0.08], half: [0.14, 0.02, 0.03]}
+      - box: {c: [0, 0.19, -0.1], half: [0.14, 0.02, 0.03], rot: [-0.15, 0, 0]}
+      - box: {c: [0, 0.16, -0.27], half: [0.11, 0.03, 0.035], rot: [-0.35, 0, 0]}
+  neck:
+    material: body
+    blend: 0.08
+    prims:
+      - cone: {a: "@chest", b: "@neck1", r: [0.11, 0.075]}
+      - cone: {a: "@neck1", b: "@head", r: [0.075, 0.065]}
+  tail:
+    material: body
+    blend: 0.08
+    prims:
+      - cone: {a: "@tail0", b: "@tail1", r: [0.17, 0.11]}
+      - cone: {a: "@tail1", b: "@tail2", r: [0.11, 0.07]}
+      - cone: {a: "@tail2", b: "@tail3", r: [0.06, 0.03]}
+  tailfan:
+    material: feather
+    blend: 0.03
+    prims:
+      - cone: {a: "@tail2", b: "@tail3", r: [0.02, 0.09]}
+  head:
+    material: body
+    space: head
+    blend: 0.05
+    prims:
+      - ellipsoid: {c: [0, 0.03, 0.04], r: [0.11, 0.1, 0.13]}
+      - ellipsoid: {c: [0, 0.01, 0.18], r: [0.075, 0.065, 0.15]}
+  jaw:
+    material: belly
+    space: jaw
+    prims:
+      - ellipsoid: {c: [0, -0.035, 0.15], r: [0.05, 0.03, 0.13]}
+  mouth:
+    material: mouth
+    space: head
+    prims:
+      - ellipsoid: {c: [0, -0.02, 0.17], r: [0.045, 0.02, 0.12]}
+  crest:
+    material: feather
+    space: head
+    blend: 0.03
+    prims:
+      - cone: {a: [0, 0.08, 0.04], b: [0, 0.16, -0.12], r: [0.04, 0.012]}
+      - cone: {a: [0, 0.07, -0.02], b: [0, 0.10, -0.18], r: [0.035, 0.01]}
+  eye_L:
+    material: eye
+    space: head
+    prims:
+      - sphere: {c: [0.06, 0.06, 0.09], r: 0.022}
+  arm_L:
+    material: body
+    space: shoulder_L
+    blend: 0.03
+    prims:
+      - cone: {a: [0, 0, 0], b: "[0.04, -0.12 + arm*0.05, 0.08]", r: [0.04, 0.03]}
+      - cone: {a: "[0.04, -0.12 + arm*0.05, 0.08]", b: "[0.03, -0.1 + arm*0.1, 0.2]", r: [0.03, 0.02]}
+  armfan_L:
+    material: feather
+    space: shoulder_L
+    prims:
+      - cone: {a: [0.03, -0.06, 0.02], b: "[0.06, -0.2 + arm*0.05, 0.06]", r: [0.05, 0.02]}
+  thigh_L:
+    material: body
+    blend: 0.05
+    prims:
+      - cone: {a: "@hip_L", b: "@knee_L", r: [0.14, 0.075]}
+      - cone: {a: "@knee_L", b: "@ankle_L", r: [0.06, 0.042]}
+      - cone: {a: "@ankle_L", b: "foot_L + [0, 0.03, 0.0]", r: [0.035, 0.03]}
+  foot_L:
+    material: belly
+    prims:
+      - ellipsoid: {c: "foot_L + [0, 0.02, 0.07]", r: [0.045, 0.025, 0.09]}
+  sickle_L:
+    material: claw
+    prims:
+      - cone: {a: "foot_L + [0.02, 0.05, 0.02]", b: "foot_L + [0.03, 0.12, 0.10]", r: [0.022, 0.006]}
+animations:
+  idle:
+    frames: 6
+    ms: 150
+    channels:
+      bob: "0.02*sin(p)"
+      neck: "0.06*sin(p - 0.5)"
+      head_yaw: "0.25*sin(p*1)"
+      tail: "0.3*sin(p)"
+      arm: "0.3*sin(p)"
+  walk:
+    frames: 8
+    ms: 85
+    events: {0: step_l, 4: step_r}
+    channels:
+      bob: "-0.04*cos(2*p)"
+      pitch: 0.05
+      foot_L: "[0.14, 0.14*pos(-sin(p)), 0.08 + 0.32*cos(p)]"
+      foot_R: "[0.14, 0.14*pos(sin(p)), 0.08 - 0.32*cos(p)]"
+      tail: "0.35*sin(p)"
+      tail_lift: "0.05*cos(2*p)"
+      neck: "0.06*cos(2*p)"
+      arm: "0.5*cos(p)"
+  attack:
+    loop: false
+    keys:
+      - {ms: 90, set: {neck: 0.1, jaw: 0.2, tail: 0.0}}
+      - {ms: 150, event: windup, set: {pitch: -0.25, bob: -0.08, neck: 0.35, head_pitch: -0.3, jaw: 0.7, tail_lift: 0.3, root: [0, 0, -0.1], arm: 1.0}}
+      - {ms: 60, set: {pitch: 0.25, bob: 0.06, neck: -0.25, head_pitch: 0.2, jaw: 1.0, root: [0, 0, 0.28], foot_L: [0.14, 0.2, 0.36], arm: -0.5}}
+      - {ms: 90, event: hit, set: {pitch: 0.3, bob: 0.02, neck: -0.3, head_pitch: 0.35, jaw: 0.1, root: [0, 0, 0.32], foot_L: [0.14, 0.05, 0.3], arm: -0.6}}
+      - {ms: 130, set: {pitch: 0.1, neck: -0.05, jaw: 0.3, root: [0, 0, 0.12], arm: 0}}

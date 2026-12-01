@@ -1,0 +1,22 @@
+spritekiln: 1
+name: para
+extends: ../../templates/quad.yaml
+camera: {pitch: 30, scale: 0.045, center: [0, 0.9, 0]}
+brief: {summary: "a crested duck-billed herbivore (parasaurolophus-like), blue with a magenta tube crest", must_keep: [long backswept tube crest, duck bill, upright stance]}
+channels: {BH: 1.1, BL: 0.7, BW: 0.36, BD: 0.4, SH: 0.85, NL: 0.35, NU: 0.35, HS: 1.15, TL: 1.25, TW: 0.22, LW: 0.12, ST: 0.26}
+materials:
+  body: {ramp: para}
+  belly: {ramp: raptorb}
+  crest: {ramp: crest}
+parts:
+  crest:
+    material: crest
+    space: head
+    blend: 0.04
+    prims:
+      - cone: {a: [0, 0.1, 0.05], b: [0, 0.32, -0.42], r: [0.06, 0.04]}
+  bill:
+    material: belly
+    space: head
+    prims:
+      - ellipsoid: {c: [0, -0.04, 0.3], r: [0.08, 0.035, 0.08]}

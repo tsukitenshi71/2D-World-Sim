@@ -1,0 +1,11 @@
+spritekiln: 1
+name: vill_ash
+extends: ../survivor/survivor.yaml
+brief:
+  summary: an Ashclaw warrior-villager in soot-black hide with a red band
+  head: as the survivor
+materials:
+  cloth: {ramp: ash}
+  band: {ramp: ochre}
+  hair: {ramp: hair}
+  skin: {ramp: skin2, gamma: 0.75}

@@ -1,0 +1,11 @@
+spritekiln: 1
+name: survivor_c
+extends: ../survivor/survivor.yaml
+brief:
+  summary: a pale survivor in grey hide with a violet headband
+  head: as the survivor
+materials:
+  cloth: {ramp: hide}
+  band: {ramp: violet}
+  hair: {ramp: hair}
+  skin: {ramp: skin, gamma: 0.75}

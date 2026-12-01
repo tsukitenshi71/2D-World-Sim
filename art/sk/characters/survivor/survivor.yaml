@@ -1,0 +1,77 @@
+spritekiln: 1
+name: survivor
+extends: humanoid
+palette: ../../palettes/seventh.yaml
+camera: {pitch: 30, scale: 0.042, center: [0, 0.95, 0]}
+mirror: true
+remove: [use.sword, parts.coat, parts.belt]
+brief:
+  summary: a prehistoric survivor in a hide tunic and fur mantle with an ochre headband, wrapped shins and a flint spear
+  head: shaggy dark hair under a red ochre headband; the template face
+  must_keep: [fur mantle on the shoulders, ochre headband, flint spear]
+  simplify: [no fringe or stitching on the hide at 48 px]
+materials:
+  cloth: {ramp: tunic}
+  leather: {ramp: fur, bands: [1, 4]}
+  fur: {ramp: fur}
+  band: {ramp: ochre}
+  hair: {ramp: hair}
+  skin: {ramp: skin, gamma: 0.75}
+  steel: {ramp: flint}
+use:
+  - {kit: spear, at: wrist_R, with: {length: 1.0, butt: 0.4, head: 0.2, width: 0.09}}
+  - {kit: hair, at: head, with: {fringe: 0.35, part: 0.4, locks: 0.7, length: 1.1, volume: 1.2}}
+  - {kit: head, at: head, with: {width: 1.05, jaw: 0.6, chin: 0.4, nose: 0, ears: 0}}
+parts:
+  torso:
+    material: cloth
+    space: pelvis
+    blend: 0.06
+    prims:
+      - ellipsoid: {c: [0, 0.06, 0], r: [0.17, 0.12, 0.12]}
+      - ellipsoid: {c: [0, 0.26, 0.0], r: [0.17, 0.15, 0.12]}
+      - ellipsoid: {c: [0, 0.45, 0.0], r: [0.24, 0.15, 0.14]}
+  skirt:
+    material: cloth
+    space: pelvis
+    blend: 0.03
+    prims:
+      - cone: {a: [0, 0.06, 0], b: [0, -0.17, -0.01], r: [0.19, 0.215]}
+  belt:
+    material: band
+    space: pelvis
+    prims:
+      - cylinder: {a: [0, 0.07, 0], b: [0, 0.12, 0], r: 0.205}
+  mantle:
+    material: fur
+    space: pelvis
+    blend: 0.05
+    prims:
+      - ellipsoid: {c: [0, 0.55, -0.01], r: [0.30, 0.11, 0.19]}
+      - ellipsoid: {c: [0.17, 0.52, 0.0], r: [0.12, 0.1, 0.13]}
+      - ellipsoid: {c: [-0.17, 0.52, 0.0], r: [0.12, 0.1, 0.13]}
+  headband:
+    material: band
+    space: head
+    prims:
+      - torus: {c: [0, 0.225, -0.01], R: 0.14, r: 0.022}
+  arm_L:
+    material: skin
+    blend: 0.03
+    prims:
+      - sphere: {c: "@shoulder_L", r: 0.08}
+      - cone: {a: "@shoulder_L", b: "@elbow_L", r: [0.07, 0.056]}
+      - cone: {a: "@elbow_L", b: "@wrist_L", r: [0.056, 0.046]}
+  leg_L:
+    material: skin
+    blend: 0.03
+    prims:
+      - cone: {a: "@hip_L", b: "@knee_L", r: [0.09, 0.068]}
+      - cone: {a: "@knee_L", b: "@ankle_L", r: [0.07, 0.055]}
+  wrap_L:
+    material: leather
+    blend: 0.02
+    prims:
+      - cone: {a: "@knee_L", b: "@ankle_L", r: [0.06, 0.068]}
+bones:
+  head: {parent: headbase, rot: "[head_pitch, head_yaw, 0]", scale: 1.42}

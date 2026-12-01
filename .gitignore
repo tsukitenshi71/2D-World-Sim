@@ -1,8 +1,11 @@
 node_modules/
-client/dist/
+dist/
 data/
-reports/*.log
-reports/screenshots/
-*.tsbuildinfo
-client/dist-demo/
-reports/demo/
+reports/tmp/
+__pycache__/
+*.pyc
+tools/vendor/
+art/sk/**/out/
+art/__pycache__/
+reports/*.png
+reports/vite.log

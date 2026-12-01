@@ -1,0 +1,11 @@
+spritekiln: 1
+name: compy
+extends: ../raptor/raptor.yaml
+size: 48
+camera: {pitch: 30, scale: 0.1, center: [0, 0.7, 0]}
+shadow: {rx: 7, ry: 2.5, alpha: 110}
+remove: [parts.stripes]
+brief: {summary: "a tiny green scavenger theropod that skitters in flocks", must_keep: [small size, bright green]}
+materials:
+  body: {ramp: compy}
+  feather: {ramp: ochre}

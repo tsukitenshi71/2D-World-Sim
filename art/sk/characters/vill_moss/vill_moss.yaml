@@ -1,0 +1,11 @@
+spritekiln: 1
+name: vill_moss
+extends: ../survivor/survivor.yaml
+brief:
+  summary: a Greenmoss villager in moss-green hide with a gold band
+  head: as the survivor
+materials:
+  cloth: {ramp: compy}
+  band: {ramp: gold}
+  hair: {ramp: hair}
+  skin: {ramp: skin2, gamma: 0.75}

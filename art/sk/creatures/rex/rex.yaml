@@ -1,0 +1,42 @@
+spritekiln: 1
+name: rex
+extends: ../raptor/raptor.yaml
+size: 128
+camera: {pitch: 30, scale: 0.019, center: [0, 0.7, 0]}
+shadow: {rx: 30, ry: 10, alpha: 120}
+remove: [parts.crest, parts.armfan_L, parts.tailfan, parts.stripes]
+brief: {summary: "the Ash Tyrant: a huge charcoal-scaled theropod with ember stripes, massive jaws and tiny arms", must_keep: [huge head, tiny arms, ember markings]}
+materials:
+  body: {ramp: rex}
+  belly: {ramp: rexb}
+  dark: {ramp: ember, emissive: true, band: 2}
+parts:
+  head:
+    material: body
+    space: head
+    blend: 0.05
+    prims:
+      - ellipsoid: {c: [0, 0.05, 0.04], r: [0.15, 0.15, 0.17]}
+      - ellipsoid: {c: [0, 0.02, 0.22], r: [0.11, 0.1, 0.18]}
+  jaw:
+    material: belly
+    space: jaw
+    prims:
+      - ellipsoid: {c: [0, -0.06, 0.18], r: [0.09, 0.05, 0.17]}
+  mouth:
+    material: mouth
+    space: head
+    prims:
+      - ellipsoid: {c: [0, -0.03, 0.2], r: [0.08, 0.03, 0.15]}
+  arm_L:
+    material: body
+    space: shoulder_L
+    prims:
+      - cone: {a: [0, 0, 0], b: [0.03, -0.08, 0.08], r: [0.035, 0.022]}
+  embers:
+    material: dark
+    space: hips
+    prims:
+      - box: {c: [0, 0.21, 0.2], half: [0.1, 0.012, 0.02], rot: [0.2, 0, 0]}
+      - box: {c: [0, 0.22, 0.0], half: [0.12, 0.012, 0.02]}
+      - box: {c: [0, 0.2, -0.2], half: [0.11, 0.012, 0.02], rot: [-0.2, 0, 0]}

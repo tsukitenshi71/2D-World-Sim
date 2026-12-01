@@ -1,0 +1,29 @@
+spritekiln: 1
+name: stego
+extends: ../../templates/quad.yaml
+brief: {summary: "a plated herbivore (stegosaurus-like): olive-grey body, two rows of sunset plates, a spiked tail", must_keep: [back plates, tail spikes, small low head]}
+channels: {BH: 1.05, BL: 0.85, BW: 0.4, BD: 0.45, SH: 0.75, NL: 0.35, NU: -0.12, HS: 1.0, TL: 1.3, TW: 0.24, LW: 0.13, ST: 0.24}
+materials:
+  body: {ramp: stego}
+  belly: {ramp: trikeb}
+  plate: {ramp: plates}
+  spike: {ramp: bone, bands: [2, 5]}
+parts:
+  plates:
+    material: plate
+    space: hips
+    prims:
+      - ellipsoid: {c: [0.06, 0.52, 0.55], r: [0.03, 0.17, 0.13]}
+      - ellipsoid: {c: [-0.06, 0.58, 0.3], r: [0.03, 0.22, 0.16]}
+      - ellipsoid: {c: [0.06, 0.6, 0.05], r: [0.03, 0.24, 0.17]}
+      - ellipsoid: {c: [-0.06, 0.55, -0.2], r: [0.03, 0.2, 0.15]}
+      - ellipsoid: {c: [0.06, 0.45, -0.42], r: [0.03, 0.16, 0.12]}
+      - ellipsoid: {c: [-0.05, 0.38, 0.75], r: [0.025, 0.12, 0.1]}
+  spikes:
+    material: spike
+    prims:
+      - cone: {a: "@tail3", b: "@spk1_L", r: [0.04, 0.006]}
+      - cone: {a: "@tail3", b: "@spk2_L", r: [0.04, 0.006]}
+bones:
+  spk1_L: {parent: tail3, pos: [0.3, 0.2, 0.05]}
+  spk2_L: {parent: tail3, pos: [0.28, 0.25, -0.18]}

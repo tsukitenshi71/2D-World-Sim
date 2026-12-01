@@ -1,0 +1,48 @@
+spritekiln: 1
+name: trike
+extends: ../../templates/quad.yaml
+brief:
+  summary: a horned frill-head herbivore (triceratops-like), olive with a pale belly and a sunset-orange frill
+  must_keep: [three horns, wide bony frill, beak]
+channels:
+  BH: 1.05
+  BL: 0.8
+  BW: 0.42
+  BD: 0.4
+  SH: 0.92
+  NL: 0.3
+  NU: 0.0
+  HS: 1.75
+  TL: 1.0
+  TW: 0.24
+  LW: 0.13
+  ST: 0.25
+materials:
+  frill: {ramp: frill}
+  horn: {ramp: bone, bands: [2, 5]}
+  beak: {ramp: ash}
+parts:
+  frillplate:
+    material: frill
+    space: head
+    blend: 0.03
+    prims:
+      - ellipsoid: {c: [0, 0.2, -0.1], r: [0.33, 0.27, 0.06], rot: [-0.7, 0, 0]}
+  frillrim:
+    material: horn
+    space: head
+    prims:
+      - torus: {c: [0, 0.2, -0.1], R: 0.31, r: 0.025, rot: [0.87, 0, 0]}
+  horns:
+    material: horn
+    space: head
+    blend: 0.01
+    prims:
+      - cone: {a: [0.08, 0.12, 0.1], b: [0.12, 0.34, 0.32], r: [0.04, 0.008]}
+      - cone: {a: [-0.08, 0.12, 0.1], b: [-0.12, 0.34, 0.32], r: [0.04, 0.008]}
+      - cone: {a: [0, 0.03, 0.27], b: [0, 0.14, 0.35], r: [0.03, 0.006]}
+  beak:
+    material: beak
+    space: head
+    prims:
+      - cone: {a: [0, -0.01, 0.28], b: [0, -0.06, 0.36], r: [0.05, 0.01]}

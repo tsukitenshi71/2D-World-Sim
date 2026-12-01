@@ -1,0 +1,11 @@
+spritekiln: 1
+name: vill_gold
+extends: ../survivor/survivor.yaml
+brief:
+  summary: a Goldfang trader in ochre hide with a violet band
+  head: as the survivor
+materials:
+  cloth: {ramp: tunic}
+  band: {ramp: violet}
+  hair: {ramp: hair}
+  skin: {ramp: skin3, gamma: 0.75}

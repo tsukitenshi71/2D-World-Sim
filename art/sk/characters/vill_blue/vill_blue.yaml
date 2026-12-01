@@ -1,0 +1,11 @@
+spritekiln: 1
+name: vill_blue
+extends: ../survivor/survivor.yaml
+brief:
+  summary: a Bluestone villager in blue-dyed hide
+  head: as the survivor
+materials:
+  cloth: {ramp: para}
+  band: {ramp: teal}
+  hair: {ramp: hair}
+  skin: {ramp: skin, gamma: 0.75}

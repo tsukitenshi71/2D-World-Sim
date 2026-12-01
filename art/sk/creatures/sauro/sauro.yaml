@@ -1,0 +1,9 @@
+spritekiln: 1
+name: sauro
+extends: ../../templates/quad.yaml
+camera: {pitch: 30, scale: 0.05, center: [0, 1.6, 0]}
+brief: {summary: "a long-necked titan (sauropod-like), slate grey with a pale throat, column legs", must_keep: [very long raised neck, small head, whip tail]}
+channels: {BH: 1.5, BL: 0.95, BW: 0.5, BD: 0.55, SH: 1.6, NL: 0.9, NU: 1.3, HS: 1.0, TL: 1.8, TW: 0.3, LW: 0.17, ST: 0.28}
+materials:
+  body: {ramp: sauro}
+  belly: {ramp: raptorb}

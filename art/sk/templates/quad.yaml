@@ -1,0 +1,159 @@
+spritekiln: 1
+name: QUAD
+kind: character
+size: 128
+directions: 8
+mirror: true
+palette: ../palettes/seventh.yaml
+camera: {pitch: 30, scale: 0.042, center: [0, 0.9, 0]}
+shadow: {rx: 26, ry: 8, alpha: 110}
+brief:
+  summary: quadruped dinosaur base (proportions from channels)
+materials:
+  body: {ramp: trike}
+  belly: {ramp: trikeb}
+  claw: {ramp: bone, bands: [1, 4]}
+  eye: {ramp: eye, emissive: true, band: 1}
+  mouth: {ramp: mouth, line: false}
+channels:
+  root: [0, 0, 0]
+  bob: 0
+  pitch: 0
+  roll: 0
+  neck: 0
+  head_pitch: 0
+  head_yaw: 0
+  jaw: 0
+  tail: 0
+  tail_lift: 0
+  foot_L: [0, 0, 0]
+  hand_L: [0, 0, 0]
+  # proportions (species override these constants)
+  BH: 0.9      # hip height
+  BL: 0.75     # half body length
+  BW: 0.42     # body half width
+  BD: 0.42     # body half height
+  SH: 0.8      # shoulder height
+  NL: 0.35     # neck length
+  NU: 0.25     # neck rise
+  HS: 1.0      # head scale
+  TL: 1.2      # tail length
+  TW: 0.22     # tail base radius
+  LW: 0.13     # leg radius
+  ST: 0.28     # stride
+bones:
+  hips: {parent: root, pos: "[0, BH + bob, -BL*0.55]", rot: "[pitch, 0, roll]"}
+  chest: {parent: hips, pos: "[0, SH - BH, BL*1.15]"}
+  neck0: {parent: chest, pos: "[0, 0.05, BL*0.35]"}
+  head: {parent: neck0, pos: "[0, NU + neck, NL]", rot: "[0.25 + head_pitch, head_yaw, 0]", scale: HS}
+  jaw: {parent: head, pos: [0, -0.06, 0.05], rot: "[jaw*0.5, 0, 0]"}
+  mid: {parent: hips, pos: "[0, (SH - BH)*0.55 + 0.05, BL*0.63]"}
+  bellyb: {parent: hips, pos: "[0, (SH - BH)*0.5 - BD*0.45, BL*0.58]"}
+  tail0: {parent: hips, pos: "[0, 0.05, -0.25]"}
+  tail1: {parent: hips, pos: "[0.12*sin(tail)*TL, 0.0 + tail_lift*0.2, -0.25 - TL*0.4]"}
+  tail2: {parent: hips, pos: "[0.28*sin(tail-0.7)*TL, -0.08 + tail_lift*0.4, -0.25 - TL*0.75]"}
+  tail3: {parent: hips, pos: "[0.42*sin(tail-1.4)*TL, -0.12 + tail_lift*0.5, -0.25 - TL]"}
+  hip_L: {parent: hips, pos: "[BW*0.7, -0.05, 0]"}
+  thigh_L: {parent: hips, pos: "[BW*0.72, -0.05 - BH*0.12, 0.02]"}
+  shoulder_L: {parent: chest, pos: "[BW*0.65, -0.1, 0]"}
+  legyaw: {parent: root}
+  hipw_L: {parent: root, pos: "[BW*0.7, 0, -BL*0.55]"}
+  shw_L: {parent: root, pos: "[BW*0.65, 0, BL*0.6]"}
+ik:
+  leg_L: {start: hip_L, space: hipw_L, target: "foot_L + [0, 0.1, 0]", lengths: "[(BH-0.15)*0.53, (BH-0.15)*0.5]",
+          pole: [0, 0, 1.0], pole_space: legyaw, joint: knee_L, end: ankle_L}
+  arm_L: {start: shoulder_L, space: shw_L, target: "hand_L + [0, 0.1, 0]", lengths: "[(SH-0.2)*0.53, (SH-0.2)*0.5]",
+          pole: [0, 0, -1.0], pole_space: legyaw, joint: elbow_L, end: wrist_L}
+parts:
+  body:
+    material: body
+    blend: 0.12
+    prims:
+      - ellipsoid: {c: "@hips", r: "[BW, BD, BL*0.75]"}
+      - ellipsoid: {c: "@mid", r: "[BW*1.05, BD*1.08, BL*0.7]"}
+      - ellipsoid: {c: "@chest", r: "[BW*0.85, BD*0.9, BL*0.5]"}
+  belly:
+    material: belly
+    blend: 0.06
+    prims:
+      - ellipsoid: {c: "@bellyb", r: "[BW*0.8, BD*0.55, BL*1.0]"}
+  neck:
+    material: body
+    blend: 0.1
+    prims:
+      - cone: {a: "@chest", b: "@head", r: "[BD*0.6, 0.12*HS]"}
+  tail:
+    material: body
+    blend: 0.1
+    prims:
+      - cone: {a: "@hips", b: "@tail1", r: "[TW, TW*0.65]"}
+      - cone: {a: "@tail1", b: "@tail2", r: "[TW*0.65, TW*0.35]"}
+      - cone: {a: "@tail2", b: "@tail3", r: "[TW*0.35, TW*0.12]"}
+  head:
+    material: body
+    space: head
+    blend: 0.05
+    prims:
+      - ellipsoid: {c: [0, 0.02, 0.06], r: [0.13, 0.12, 0.17]}
+      - ellipsoid: {c: [0, -0.02, 0.2], r: [0.09, 0.08, 0.13]}
+  jaw:
+    material: belly
+    space: jaw
+    prims:
+      - ellipsoid: {c: [0, -0.02, 0.16], r: [0.07, 0.04, 0.12]}
+  eye_L:
+    material: eye
+    space: head
+    prims:
+      - sphere: {c: [0.1, 0.07, 0.1], r: 0.026}
+  leg_L:
+    material: body
+    blend: 0.06
+    prims:
+      - ellipsoid: {c: "@thigh_L", r: "[LW*1.3, BH*0.22, LW*1.7]"}
+      - cone: {a: "@hip_L", b: "@knee_L", r: "[LW*1.2, LW]"}
+      - cone: {a: "@knee_L", b: "@ankle_L", r: "[LW, LW*0.85]"}
+      - cylinder: {a: "@ankle_L", b: "foot_L + [0, 0.0, 0.03]", r: "LW*0.9"}
+  arm_L:
+    material: body
+    blend: 0.06
+    prims:
+      - cone: {a: "@shoulder_L", b: "@elbow_L", r: "[LW*1.1, LW*0.9]"}
+      - cone: {a: "@elbow_L", b: "@wrist_L", r: "[LW*0.9, LW*0.8]"}
+      - cylinder: {a: "@wrist_L", b: "hand_L + [0, 0.0, 0.03]", r: "LW*0.85"}
+  toes_L:
+    material: claw
+    prims:
+      - ellipsoid: {c: "foot_L + [0, 0.02, 0.07]", r: "[LW*0.9, 0.03, 0.05]"}
+      - ellipsoid: {c: "hand_L + [0, 0.02, 0.07]", r: "[LW*0.8, 0.03, 0.045]"}
+animations:
+  idle:
+    frames: 6
+    ms: 170
+    channels:
+      bob: "0.02*sin(p)"
+      neck: "0.04*sin(p - 0.5)"
+      head_yaw: "0.15*sin(p)"
+      tail: "0.2*sin(p)"
+  walk:
+    frames: 8
+    ms: 110
+    events: {0: step_l, 4: step_r}
+    channels:
+      bob: "-0.03*cos(2*p)"
+      roll: "0.03*sin(p)"
+      foot_L: "[0, 0.12*pos(-sin(p)), ST*cos(p)]"
+      foot_R: "[0, 0.12*pos(sin(p)), -ST*cos(p)]"
+      hand_L: "[0, 0.12*pos(sin(p)), -ST*cos(p)]"
+      hand_R: "[0, 0.12*pos(-sin(p)), ST*cos(p)]"
+      tail: "0.25*sin(p)"
+      neck: "0.03*cos(2*p)"
+      head_yaw: "0.05*sin(p)"
+  attack:
+    loop: false
+    keys:
+      - {ms: 100, set: {head_pitch: 0}}
+      - {ms: 200, event: windup, set: {pitch: -0.12, bob: -0.08, root: [0, 0, -0.15], head_pitch: -0.4, neck: 0.1, jaw: 0.5, tail_lift: 0.2}}
+      - {ms: 70, set: {pitch: 0.1, bob: 0.0, root: [0, 0, 0.3], head_pitch: 0.45, neck: -0.12, jaw: 0.2}}
+      - {ms: 110, event: hit, set: {pitch: 0.12, root: [0, 0, 0.36], head_pitch: 0.5, neck: -0.15, jaw: 0.6, tail: 0.4}}
+      - {ms: 160, set: {pitch: 0.04, root: [0, 0, 0.12], head_pitch: 0.1, jaw: 0.1, tail: 0.1}}

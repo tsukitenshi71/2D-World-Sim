@@ -2,7 +2,8 @@
 Tool: `node tools/simrun.ts <days> <seed>` prints every 3 days: population, soldiers, techs, food, buildings, army power per clan.
 
 Current reference (seed 2, 160², 120 s days, 3-day seasons, war every 2 years, one idle player):
-- Day 21: Riverstone 6 people / army 46 · Ashclaw 13/47 · Greenmoss 15/45 · Bluestone 10/43 · Goldfang 11/34.
+- Day 21 (session 2, with starting camps): Riverstone 6 people / army 43 · Ashclaw 12/62 · Greenmoss 19/63 · Bluestone 14/54 · Goldfang 8/53.
+- Observation: Riverstone's own villagers grow slowly without player help (by design: players are the multiplier). If playtests show this feels unfair, raise the human birth factor (0.8 in `daily()`).
 - Idle humanity loses the first Great War (Greenmoss won) → reset. A player who contributes food/gear, tames 2–3 beasts and helps research wins.
 
 Knobs (src/sim/realm.ts): `armyPower` (soldiers ×8, weapons ×4, beasts ×18, pop ×1.5, towers, tech and era multipliers, morale),

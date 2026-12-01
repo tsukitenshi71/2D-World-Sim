@@ -18,7 +18,7 @@
 ## Next steps (priority)
 1. Art polish: longhouse, more plant variety, swim/ride/hurt animations, equipment layers on characters, bigger boss sprites.
 2. More boss variety per dungeon gate; traps beyond lava; dungeon-specific music.
-3. Blueprint (copy/paste structures) is the only active ability still stubbed.
+3. Blueprint copy/paste works for blocks; extend it to decor and a preview ghost.
 4. Building-scale construction: blueprint copy/paste, roofs auto-cut-away indoors, stairs/ladders placement helpers.
 5. Balance passes with `tools/simrun.ts` (see BALANCING.md); era 2–3 content (pottery, copper tools, bronze).
 6. Mobile layout polish; gamepad; key rebinding; colour-blind palette option.

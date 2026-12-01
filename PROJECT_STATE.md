@@ -16,7 +16,7 @@ See ARCHITECTURE.md. Content: `src/sim/content.ts` (blocks/decor/items/recipes),
 Art: `art/*.py` → `public/assets/{terrain,flora,props,icons}`; SpriteKiln specs `art/sk/` → `characters`, `creatures` atlases.
 
 ## Known gaps (see KNOWN_ISSUES.md, ROADMAP.md)
-Blueprint ability is stubbed; eras 4–11 are placeholders;
+Eras 4–11 are placeholders;
 no swim/ride/hurt-specific animations (procedural clipping/flash instead); longhouse art could use another pass;
 the old repo's Windows .bat launchers were replaced by `Start Seventh Sun.bat` / `start.sh`.
 

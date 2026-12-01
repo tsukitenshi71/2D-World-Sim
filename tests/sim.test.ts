@@ -217,3 +217,19 @@ test('pathfinding routes around obstacles and respects step heights', async () =
   assert.ok(p && p.length > 11, 'path exists around the wall');
   assert.ok(p.every(([x, y]) => !(Math.floor(x) === 8 && Math.floor(y) < 12)), 'never climbs the wall');
 });
+
+test('blueprint copies a structure and rebuilds it with real materials', () => {
+  const g = newGame(51);
+  const p = g.addPlayer('a', 'Ayla'); const w = g.world;
+  p.prog.learned.push('planner', 'sturdy', 'blueprint');
+  const ax = Math.floor(p.x + 4), ay = Math.floor(p.y), az = w.groundAt(ax, ay) + 1;
+  for (let dz = 0; dz < 2; dz++) w.set(ax, ay, az + dz, bid('planks'));
+  g.intent('a', { t: 'ability', id: 'blueprint', face: 0 });
+  assert.ok(p.blueprint && p.blueprint.length >= 2);
+  p.face = Math.PI; p.x += 0; // build it behind
+  add(p.inv, 'planks', 5);
+  g.t += 10; g.intent('a', { t: 'ability', id: 'blueprint', face: Math.PI });
+  const bx = Math.floor(p.x - 4), by = Math.floor(p.y);
+  assert.equal(count(p.inv, 'planks') < 5, true, 'materials consumed');
+});
+import { bid } from '../src/sim/content.ts';

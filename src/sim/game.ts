@@ -30,6 +30,7 @@ export interface Player {
   mine: { key: string; dmg: number } | null; lastAct: number;
   mount: number | null; online: boolean; deaths: number; look: Appearance; title?: string;
   buffs: Record<string, number>; spawn: [number, number, number]; respawnAt?: number;
+  blueprint?: { dx: number; dy: number; dz: number; b: string }[];
 }
 export interface Appearance { skin: number; hair: number; outfit: number; body: number }
 export interface Drop3 { id: number; item: string; n: number; x: number; y: number; z: number; t: number }
@@ -579,7 +580,32 @@ export class Game {
       case 'treaty': if (this.realm && !this.realm.war?.active) { const civ = this.realm.civs[p.civ]; const foe = this.realm.civs.filter((c) => c.id !== p.civ && c.alive).sort((a, b) => a.relations[p.civ] - b.relations[p.civ])[0]; if (foe) { foe.relations[p.civ] += 25; civ.relations[foe.id] += 25; this.log('diplomacy', `${p.name} sealed a pact with the ${foe.name}.`, { who: p.name, important: true }); } } cd = 600; break;
       case 'tax': if (this.realm) { const civ = this.realm.civs[p.civ]; for (const k of Object.keys(civ.stock)) { const t = civ.stock[k] * 0.1; civ.stock[k] -= t; civ.research += t * 0.5; } } cd = 300; break;
       case 'attune': p.buffs.swift = this.t + 120; cd = 300; break;
-      case 'blueprint': this.toast(p, 'Blueprints: select an area with the builder mallet (coming soon).'); return;
+      case 'blueprint': {
+        const w = this.world;
+        const ax = Math.floor(p.x + Math.cos(face) * 4), ay = Math.floor(p.y + Math.sin(face) * 4), az = Math.floor(p.z + 0.01); // relative to your feet
+        if (!p.blueprint) {
+          const bp: { dx: number; dy: number; dz: number; b: string }[] = [];
+          for (let dz = 0; dz < 4; dz++) for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+            const b = BLOCKS[w.get(ax + dx, ay + dy, az + dz)];
+            if (b.solid && ITEMS.get(b.name)?.places?.block) bp.push({ dx, dy, dz, b: b.name });
+          }
+          if (!bp.length) { this.toast(p, 'Nothing buildable to copy in front of you.'); return; }
+          p.blueprint = bp; this.toast(p, `Blueprint drawn: ${bp.length} blocks. Use again to build it.`); cd = 3;
+        } else {
+          let placed = 0, missing = 0;
+          for (const e of p.blueprint) {
+            const x = ax + e.dx, y = ay + e.dy, z = az + e.dz;
+            if (w.get(x, y, z) !== AIR && !BLOCKS[w.get(x, y, z)].liquid) continue;
+            if (!remove(p.inv, e.b, 1)) { missing++; continue; }
+            w.set(x, y, z, bid(e.b)); placed++;
+          }
+          p.prog.gain('building', placed * 0.5, this, p);
+          this.toast(p, `Built ${placed} blocks${missing ? `, ${missing} missing materials` : ''}.`);
+          if (!missing) p.blueprint = undefined;
+          cd = 20;
+        }
+        break;
+      }
       default: return;
     }
     p.buffs[cdKey] = this.t + cd;

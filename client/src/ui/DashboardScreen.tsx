@@ -8,7 +8,7 @@ import { ConnectionOverlay, DateLabel, HostBadge, Minimap, SpeedControls, useInt
 import { installTestHook } from './testHook.ts';
 
 type Perf = Awaited<ReturnType<typeof api.perf>>['samples'];
-type Biomes = Awaited<ReturnType<typeof api.biomeStats>>;
+type Biomes = Awaited<ReturnType<typeof api.worldStats>>;
 
 function LineChart({ data, label, unit, color, digits = 1 }: { data: number[]; label: string; unit: string; color: string; digits?: number }) {
   const w = 320;
@@ -51,8 +51,7 @@ export function DashboardScreen({ client }: { client: WorldClient }) {
   const [status, setStatus] = useState<HostStatus | null>(null);
   const [perf, setPerf] = useState<Perf>([]);
   const [biomes, setBiomes] = useState<Biomes | null>(null);
-  const [fauna, setFauna] = useState<Awaited<ReturnType<typeof api.fauna>> | null>(null);
-  useInterval(() => api.fauna().then(setFauna).catch(() => {}), 3000);
+
   const [q, setQ] = useState('');
   const [sev, setSev] = useState('');
   const [history, setHistory] = useState<WorldEvent[]>([]);
@@ -65,16 +64,16 @@ export function DashboardScreen({ client }: { client: WorldClient }) {
   useEffect(poll, []);
   useInterval(poll, 2000);
   useEffect(() => {
-    if (s.meta) api.biomeStats().then(setBiomes).catch(() => {});
+    if (s.meta) api.worldStats().then(setBiomes).catch(() => {});
   }, [s.meta?.id, s.worldVersion]);
-  useInterval(() => s.meta && api.biomeStats().then(setBiomes).catch(() => {}), 15000, [s.meta?.id]);
+  useInterval(() => s.meta && api.worldStats().then(setBiomes).catch(() => {}), 5000, [s.meta?.id]);
   useEffect(() => {
     const t = setTimeout(() => api.events({ q, severity: sev, limit: 200 }).then((r) => setHistory(r.events)).catch(() => {}), 250);
     return () => clearTimeout(t);
   }, [q, sev, s.events.length, s.meta?.id]);
 
   const cal = s.meta?.calendar ?? { daysPerSeason: 10 };
-  const land = biomes ? biomes.biomes.filter((b) => b.kind === 'land').reduce((a, b) => a + b.tiles, 0) / biomes.total : 0;
+  const land = biomes ? 1 - (biomes.biomes.find((b) => b.id === 'water')?.tiles ?? 0) / biomes.total : 0;
 
   return (
     <div className="dashboard">
@@ -120,7 +119,7 @@ export function DashboardScreen({ client }: { client: WorldClient }) {
           {s.meta && (
             <dl className="kv">
               <dt>Size</dt><dd>{s.meta.width} × {s.meta.height} ({(s.meta.width * s.meta.height).toLocaleString()} tiles)</dd>
-              <dt>Seed</dt><dd><code>{s.meta.params.seed}</code> · {s.meta.params.shape}</dd>
+              <dt>Seed</dt><dd><code>{s.meta.params.seed}</code> · {s.meta.levels - 1} cave levels</dd>
               <dt>Land</dt><dd>{(land * 100).toFixed(1)}%</dd>
               <dt>Founded</dt><dd>{new Date(s.meta.createdAt).toLocaleString()}</dd>
               {s.meta.parentWorldId && <><dt>Timeline</dt><dd>{s.meta.origin === 'branch' ? 'alternate timeline' : s.meta.origin} of {s.meta.parentWorldId}</dd></>}
@@ -130,32 +129,29 @@ export function DashboardScreen({ client }: { client: WorldClient }) {
         </section>
 
         <section className="card">
-          <h2>Biomes</h2>
+          <h2>Surface biomes</h2>
           {biomes && <Bars rows={biomes.biomes.map((b) => ({ label: b.name, value: b.tiles, color: b.color }))} />}
         </section>
 
         <section className="card">
-          <h2>Underground resources</h2>
-          {biomes && <Bars rows={biomes.resources.map((r) => ({ label: r.name, value: r.tiles, color: r.color }))} />}
-          <p className="muted small">Share of all resource-bearing tiles.</p>
+          <h2>Underground</h2>
+          {biomes?.levels.slice(1).map((l) => (
+            <div key={l.z} className="level-stats">
+              <b>{l.name}</b> <span className="muted small">{Math.round(l.open * 100)}% open caverns</span>
+              <Bars rows={l.blocks.slice(0, 6).map((b) => ({ label: b.name, value: b.tiles, color: b.color }))} />
+            </div>
+          ))}
         </section>
 
         <section className="card">
-          <h2>Wildlife</h2>
-          {fauna ? (
-            <>
-              <p><b>{fauna.total}</b> animals in {fauna.species.filter((x) => x.count > 0).length} living species</p>
-              <ul className="bars">
-                {fauna.species.map((x) => (
-                  <li key={x.id}>
-                    <span className="bar-label">{x.name}</span>
-                    <span className="bar-track"><span className="bar-fill" style={{ width: `${Math.min(100, (x.count / Math.max(1, ...fauna.species.map((y) => y.count))) * 100)}%`, background: x.diet === 'carnivore' ? '#e66a5a' : x.diet === 'omnivore' ? '#e6a85a' : '#7bc96f' }} /></span>
-                    <span className="bar-val">{x.count}</span>
-                  </li>
-                ))}
-              </ul>
-              <p className="muted small">Green herbivores · orange omnivores · red carnivores.</p>
-            </>
+          <h2>Players</h2>
+          {biomes ? (
+            <ul className="bars">
+              {biomes.players.map((p) => (
+                <li key={p.key}><span className="bar-label">{p.online ? '🟢' : '⚪'} {p.name}</span><span className="muted small">last seen {new Date(p.updatedAt).toLocaleString()}</span></li>
+              ))}
+              {!biomes.players.length && <li className="muted small">Nobody has played this world yet.</li>}
+            </ul>
           ) : <p className="muted">Loading…</p>}
         </section>
 
@@ -163,16 +159,15 @@ export function DashboardScreen({ client }: { client: WorldClient }) {
           <h2>Civilizations</h2>
           <div className="empty-state">
             <p><b>{s.sim?.civilizations ?? 0}</b> civilizations · <b>{s.sim?.population ?? 0}</b> people</p>
-            <p className="muted small">Villagers, settlements, economies and diplomacy arrive in Phase 3. Their statistics, relationships and resource production will appear here.</p>
+            <p className="muted small">Villagers, settlements, economies and diplomacy arrive in Milestones 4–5. Their statistics, relationships and resource production will appear here.</p>
           </div>
         </section>
 
         <section className="card">
           <h2>AI decisions</h2>
           <div className="empty-state">
-            <p>Mode: <b>Local only</b> · external AI providers disabled</p>
-            <p>0 decisions · 0 ms inference · $0.00 external cost</p>
-            <p className="muted small">Local model integration (Ollama / llama.cpp), the AI scheduler and per-civilization personalities arrive in Phase 4.</p>
+            <p><b>Built-in game AI only</b> — no language models, AI services or internet needed.</p>
+            <p className="muted small">Creature, NPC, boss and civilization intelligence (behaviour trees, utility AI, planning) arrives from Milestone 2 onward. Decision counts and AI time will appear here.</p>
           </div>
         </section>
 

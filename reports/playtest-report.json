@@ -1,72 +1,97 @@
 {
-  "startedAt": "2026-11-30T23:28:53.133Z",
+  "startedAt": "2026-12-01T01:58:04.425Z",
   "checks": {
     "game.worldLoaded": {
       "pass": true,
-      "detail": "512x512"
-    },
-    "game.waterAndLand": {
-      "pass": true,
-      "detail": "water 56%"
+      "detail": "256x256x4, 16 chunks"
     },
     "game.cameraFinite": {
       "pass": true
     },
-    "game.overviewPainted": {
-      "pass": true
+    "game.chunksRendered": {
+      "pass": true,
+      "detail": "16 chunks, 6309 sprites"
     },
     "game.fpsHealthy": {
       "pass": true,
-      "detail": "3 fps (software GPU: not judged)"
+      "detail": "15 fps (software GPU: not judged)"
     },
     "game.connected": {
       "pass": true
     },
-    "game.foundLand": {
-      "pass": true,
-      "detail": "{\"x\":256,\"y\":256}"
-    },
-    "game.detailChunksRendered": {
-      "pass": true,
-      "detail": "1 chunks, 7 fps"
-    },
-    "game.inspectorOpens": {
+    "game.starterKit": {
       "pass": true
     },
-    "game.raiseTerrain": {
+    "game.walk": {
       "pass": true,
-      "detail": "height 115 → 118"
+      "detail": "moved 4.04 tiles"
     },
-    "game.undoAvailable": {
-      "pass": true
-    },
-    "game.undoRestores": {
+    "game.predictionMatchesServer": {
       "pass": true,
-      "detail": "height after undo 115"
+      "detail": "0.019 tiles apart"
     },
-    "game.speedChange": {
+    "game.placeBlock": {
       "pass": true,
-      "detail": "speed 10"
+      "detail": {
+        "x": 133,
+        "y": 128,
+        "ok": true
+      }
     },
-    "game.worldManager": {
-      "pass": true
+    "game.craftHand": {
+      "pass": true,
+      "detail": {
+        "ladders": 1,
+        "stationRecipe": true
+      }
+    },
+    "game.craftAtStation": {
+      "pass": true,
+      "detail": {
+        "ladders": 1,
+        "stationRecipe": true
+      }
+    },
+    "game.mineBlock": {
+      "pass": true,
+      "detail": {
+        "gone": true,
+        "back": true
+      }
+    },
+    "multiplayer.seesOtherPlayer": {
+      "pass": true,
+      "detail": "Ada, Bo"
+    },
+    "multiplayer.hostCountsPlayers": {
+      "pass": true,
+      "detail": "2 players"
+    },
+    "game.ladderToCaves": {
+      "pass": true,
+      "detail": {
+        "z": 1
+      }
+    },
+    "persistence.characterRestored": {
+      "pass": true,
+      "detail": {
+        "invBefore": 8,
+        "invAfter": 8,
+        "z": 1
+      }
     },
     "widget.loads": {
       "pass": true
     },
-    "dashboard.biomeBars": {
+    "dashboard.levels": {
       "pass": true
     },
     "mobile.noHorizontalOverflow": {
       "pass": true
     },
-    "host.multipleClients": {
-      "pass": true,
-      "detail": "4 clients"
-    },
-    "host.ticking": {
-      "pass": true,
-      "detail": "tick 2248, 99.2 tps"
+    "mobile.touchControls": {
+      "pass": true
     },
     "noPageErrors": {
       "pass": true,
@@ -75,17 +100,16 @@
   },
   "errors": [],
   "screenshots": [
-    "game-overview.png",
-    "game-detail.png",
-    "game-paint-tool.png",
-    "game-worlds.png",
-    "widget.png",
-    "dashboard.png",
-    "mobile-game.png"
+    "pt-start.png",
+    "pt-built.png",
+    "pt-second-player.png",
+    "pt-cave.png",
+    "pt-widget.png",
+    "pt-mobile.png"
   ],
-  "finishedAt": "2026-11-30T23:30:03.122Z",
+  "finishedAt": "2026-12-01T01:58:46.667Z",
   "serverLogTail": [
-    "AI World Simulator host 0.1.0 listening on http://127.0.0.1:4479 (data: /tmp/aiworld-playtest-MbdBe5)",
+    "AI World Simulator host 0.1.0 listening on http://127.0.0.1:4355 (data: /tmp/aiworld-playtest-NaVmdx)",
     "Shutting down (terminated)…",
     ""
   ]

@@ -47,7 +47,6 @@ export const api = {
   perf: (n = 300) => call<{ samples: { t: number; tickMs: number; tps: number; rssMb: number; heapMb: number; clients: number }[] }>('GET', `/perf?n=${n}`),
   worlds: () => call<{ activeId: string | null; worlds: WorldListItem[] }>('GET', '/worlds'),
   createWorld: (b: Record<string, unknown>) => call<{ world: WorldMeta }>('POST', '/worlds', b),
-  importHeightmap: (b: Record<string, unknown>) => call<{ world: WorldMeta }>('POST', '/worlds/import-heightmap', b),
   importSave: (file: Blob) => call<{ world: WorldMeta }>('POST', '/worlds/import', undefined, file),
   loadWorld: (id: string) => call('POST', `/worlds/${id}/load`),
   duplicate: (id: string, name: string) => call<{ world: WorldMeta }>('POST', `/worlds/${id}/duplicate`, { name }),
@@ -61,7 +60,12 @@ export const api = {
   save: () => call<{ chunks: number }>('POST', '/save'),
   events: (q: Record<string, string | number | undefined>) =>
     call<{ events: WorldEvent[] }>('GET', `/events?${new URLSearchParams(Object.entries(q).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [k, String(v)]))}`),
-  biomeStats: () => call<{ total: number; biomes: { id: string; name: string; color: string; kind: string; tiles: number }[]; resources: { id: string; name: string; color: string; tiles: number }[] }>('GET', '/stats/biomes'),
+  worldStats: () => call<{
+    total: number;
+    biomes: { id: string; name: string; color: string; tiles: number }[];
+    levels: { z: number; name: string; open: number; blocks: { id: string; name: string; color: string; tiles: number }[] }[];
+    players: { key: string; name: string; updatedAt: string; online: boolean }[];
+  }>('GET', '/stats/world'),
   shutdown: () => call('POST', '/admin/shutdown'),
-  fauna: () => call<{ total: number; species: { id: string; name: string; diet: string; count: number }[] }>('GET', '/stats/fauna'),
+
 };

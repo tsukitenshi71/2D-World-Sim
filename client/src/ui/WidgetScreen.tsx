@@ -24,13 +24,13 @@ export function WidgetScreen({ client }: { client: WorldClient }) {
         <b className="ellipsis">{s.meta?.name ?? 'AI World'}</b>
         <HostBadge s={s} />
       </header>
-      <Minimap client={client} s={s} size={size} night onJump={() => window.open('/', 'aiworld-main')} />
+      <Minimap client={client} s={s} size={size} onJump={() => window.open('/', 'aiworld-main')} />
       <div className="w-stats">
         <div><DateLabel s={s} compact /></div>
         <div className="w-nums">
-          <span title="Population (villagers arrive in Phase 3)">👥 {sim?.population ?? 0}</span>
-          <span title="Civilizations (Phase 3)">🏛️ {sim?.civilizations ?? 0}</span>
-          <span title="Wild animals">🦌 {sim?.fauna ?? 0}</span>
+          <span title="Players in the world">🧑 {sim?.players ?? 0}</span>
+          <span title="NPC population (Milestone 4)">👥 {sim?.population ?? 0}</span>
+          <span title="Civilizations (Milestone 5)">🏛️ {sim?.civilizations ?? 0}</span>
           <span title="Simulation speed">{sim?.paused ? '⏸ paused' : `⏩ ${sim?.speed ?? 1}×`}</span>
         </div>
       </div>

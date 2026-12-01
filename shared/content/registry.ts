@@ -1,38 +1,122 @@
-// The content registry merges validated packs into compact indexed tables the
-// simulation uses at runtime (Uint8 biome/resource indices on tiles).
-import { ContentPackSchema, type BiomeDef, type ContentPack, type ResourceDef, type SpeciesDef } from './schemas.ts';
+// The content registry merges validated packs into indexed tables. Block,
+// wall and liquid indices are what the world stores per tile (0 = empty);
+// worlds keep a palette of ids so packs can change between sessions.
 import type { z } from 'zod';
+import {
+  ContentPackSchema, type BlockDef, type ContentPack, type FloorDef, type ItemDef, type LiquidDef, type RecipeDef, type SpeciesDef,
+  type SurfaceBiomeDef,
+} from './schemas.ts';
 
-export interface GeneratorIds {
-  shallowWater: number;
-  deepWater: number;
-  river: number;
-  lake: number;
-  beach: number;
-  volcanic: number;
-  fallbackLand: number;
-}
-
-/** Serializable form sent to clients so they never need a rebuild for new content. */
 export interface RegistryDTO {
   packs: { id: string; name: string; version: string }[];
-  biomes: BiomeDef[];
-  resources: ResourceDef[];
-  species?: SpeciesDef[];
-  generator: NonNullable<ContentPack['generator']>;
+  blocks: BlockDef[];
+  floors: FloorDef[];
+  liquids: LiquidDef[];
+  items: ItemDef[];
+  recipes: RecipeDef[];
+  biomes: SurfaceBiomeDef[];
+  species: SpeciesDef[];
+  worldgen: NonNullable<ContentPack['worldgen']>;
+  starterKit: NonNullable<ContentPack['starterKit']>;
+}
+
+const AIR: BlockDef = {
+  id: 'air', name: 'Air', description: '', style: 'glass', color: '#000000', colorAlt: '#000000', solid: false, opacity: 0, light: 0,
+  lightColor: '#ffffff', durability: 1, tool: 'any', minTier: 0, unbreakable: true, height: 0,
+};
+const VOID: FloorDef = { id: 'void', name: 'Void', style: 'cave', color: '#000000', colorAlt: '#000000', durability: 1, tool: 'any', speed: 1, natural: true };
+const NO_LIQUID: LiquidDef = { id: 'no_liquid', name: 'None', color: '#000000', alpha: 0, light: 0, damage: 0, drag: 0 };
+
+class Table<T extends { id: string }> {
+  readonly list: T[] = [];
+  private index = new Map<string, number>();
+  constructor(first?: T) {
+    if (first) this.add(first);
+  }
+  add(def: T, max = 65535): void {
+    const existing = this.index.get(def.id);
+    if (existing !== undefined) {
+      this.list[existing] = def; // later packs override
+      return;
+    }
+    if (this.list.length >= max) throw new Error(`Too many entries (max ${max})`);
+    this.index.set(def.id, this.list.length);
+    this.list.push(def);
+  }
+  idx(id: string): number | undefined {
+    return this.index.get(id);
+  }
 }
 
 export class ContentRegistry {
-  readonly biomes: BiomeDef[] = [];
-  readonly resources: ResourceDef[] = [];
-  readonly species: SpeciesDef[] = [];
-  private speciesIndex = new Map<string, number>();
   readonly packs: { id: string; name: string; version: string }[] = [];
-  private biomeIndex = new Map<string, number>();
-  private resourceIndex = new Map<string, number>();
-  gen!: GeneratorIds;
-  /** Classified land biomes sorted by priority (desc). */
-  landRules: number[] = [];
+  private blockT = new Table<BlockDef>(AIR);
+  private floorT = new Table<FloorDef>(VOID);
+  private liquidT = new Table<LiquidDef>(NO_LIQUID);
+  private itemT = new Table<ItemDef>();
+  private recipeT = new Table<RecipeDef>();
+  private biomeT = new Table<SurfaceBiomeDef>();
+  private speciesT = new Table<SpeciesDef>();
+  worldgen!: NonNullable<ContentPack['worldgen']>;
+  starterKit: NonNullable<ContentPack['starterKit']> = [];
+
+  // fast per-block tables
+  solid = new Uint8Array(0);
+  opacity = new Float32Array(0);
+  emission = new Float32Array(0);
+  /** item index dropped by default for each block / wall (-1 none) */
+  blockItem = new Int32Array(0);
+  floorItem = new Int32Array(0);
+  floorSpeed = new Float32Array(0);
+
+  get blocks(): BlockDef[] {
+    return this.blockT.list;
+  }
+  get floors(): FloorDef[] {
+    return this.floorT.list;
+  }
+  get liquids(): LiquidDef[] {
+    return this.liquidT.list;
+  }
+  get items(): ItemDef[] {
+    return this.itemT.list;
+  }
+  get recipes(): RecipeDef[] {
+    return this.recipeT.list;
+  }
+  get biomes(): SurfaceBiomeDef[] {
+    return this.biomeT.list;
+  }
+  get species(): SpeciesDef[] {
+    return this.speciesT.list;
+  }
+
+  blockIdx(id: string): number | undefined {
+    return this.blockT.idx(id);
+  }
+  floorIdx(id: string): number | undefined {
+    return this.floorT.idx(id);
+  }
+  liquidIdx(id: string): number | undefined {
+    return this.liquidT.idx(id);
+  }
+  itemIdx(id: string): number | undefined {
+    return this.itemT.idx(id);
+  }
+  recipeIdx(id: string): number | undefined {
+    return this.recipeT.idx(id);
+  }
+  speciesIdx(id: string): number | undefined {
+    return this.speciesT.idx(id);
+  }
+
+  /** Index lookup that throws a clear error for unknown references. */
+  req(kind: 'block' | 'floor' | 'liquid' | 'item', id: string, where: string): number {
+    const t = kind === 'block' ? this.blockT : kind === 'floor' ? this.floorT : kind === 'liquid' ? this.liquidT : this.itemT;
+    const v = t.idx(id);
+    if (v === undefined) throw new Error(`${where} references unknown ${kind} "${id}"`);
+    return v;
+  }
 
   static fromPacks(rawPacks: unknown[]): ContentRegistry {
     const reg = new ContentRegistry();
@@ -44,121 +128,96 @@ export class ContentRegistry {
   static fromDTO(dto: RegistryDTO): ContentRegistry {
     const reg = new ContentRegistry();
     reg.packs.push(...dto.packs);
-    for (const b of dto.biomes) reg.addBiome(b);
-    for (const r of dto.resources) reg.addResource(r);
-    for (const sp of dto.species ?? []) reg.addSpecies(sp);
-    reg.generatorSpec = dto.generator;
+    for (const b of dto.blocks.slice(1)) reg.blockT.add(b);
+    for (const f of dto.floors.slice(1)) reg.floorT.add(f);
+    for (const l of dto.liquids.slice(1)) reg.liquidT.add(l);
+    for (const i of dto.items) reg.itemT.add(i);
+    for (const r of dto.recipes) reg.recipeT.add(r);
+    for (const b of dto.biomes) reg.biomeT.add(b);
+    for (const s of dto.species) reg.speciesT.add(s);
+    reg.worldgen = dto.worldgen;
+    reg.starterKit = dto.starterKit;
     reg.finalize();
     return reg;
   }
 
-  private generatorSpec?: ContentPack['generator'];
-
   addPack(pack: ContentPack): void {
     this.packs.push({ id: pack.id, name: pack.name, version: pack.version });
-    for (const b of pack.biomes) this.addBiome(b);
-    for (const r of pack.resources) this.addResource(r);
-    for (const sp of pack.species) this.addSpecies(sp);
-    if (pack.generator) this.generatorSpec = pack.generator;
+    for (const b of pack.blocks) this.blockT.add(b);
+    for (const f of pack.floors) this.floorT.add(f);
+    for (const l of pack.liquids) this.liquidT.add(l);
+    for (const i of pack.items) this.itemT.add(i);
+    for (const r of pack.recipes) this.recipeT.add(r);
+    for (const b of pack.biomes) this.biomeT.add(b);
+    for (const s of pack.species) this.speciesT.add(s);
+    if (pack.worldgen) this.worldgen = pack.worldgen;
+    if (pack.starterKit) this.starterKit = pack.starterKit;
   }
 
-  private addBiome(b: BiomeDef): void {
-    const existing = this.biomeIndex.get(b.id);
-    if (existing !== undefined) {
-      this.biomes[existing] = b; // later packs override earlier definitions
-      return;
-    }
-    if (this.biomes.length >= 255) throw new Error('Too many biomes (max 255)');
-    this.biomeIndex.set(b.id, this.biomes.length);
-    this.biomes.push(b);
-  }
-
-  private addResource(r: ResourceDef): void {
-    const existing = this.resourceIndex.get(r.id);
-    if (existing !== undefined) {
-      this.resources[existing] = r;
-      return;
-    }
-    if (this.resources.length >= 254) throw new Error('Too many resources (max 254)');
-    this.resourceIndex.set(r.id, this.resources.length);
-    this.resources.push(r);
-  }
-
-  private addSpecies(sp: SpeciesDef): void {
-    const existing = this.speciesIndex.get(sp.id);
-    if (existing !== undefined) {
-      this.species[existing] = sp;
-      return;
-    }
-    if (this.species.length >= 250) throw new Error('Too many species (max 250)');
-    this.speciesIndex.set(sp.id, this.species.length);
-    this.species.push(sp);
-  }
-
-  speciesIdx(id: string): number | undefined {
-    return this.speciesIndex.get(id);
-  }
-
+  /** Cross-reference validation + lookup tables. */
   finalize(): void {
-    const g = this.generatorSpec;
-    if (!g) throw new Error('No content pack defines a world generator mapping');
-    const req = (key: keyof NonNullable<typeof g>) => {
-      const idx = this.biomeIndex.get(g[key]);
-      if (idx === undefined) throw new Error(`Generator references unknown biome "${g[key]}" (${key})`);
-      return idx;
-    };
-    this.gen = {
-      shallowWater: req('shallowWater'),
-      deepWater: req('deepWater'),
-      river: req('river'),
-      lake: req('lake'),
-      beach: req('beach'),
-      volcanic: req('volcanic'),
-      fallbackLand: req('fallbackLand'),
-    };
-    this.landRules = this.biomes
-      .map((b, i) => ({ b, i }))
-      .filter(({ b }) => b.kind === 'land' && b.placement === 'classified')
-      .sort((x, y) => y.b.priority - x.b.priority)
-      .map(({ i }) => i);
-  }
-
-  biomeIdx(id: string): number | undefined {
-    return this.biomeIndex.get(id);
-  }
-
-  resourceIdx(id: string): number | undefined {
-    return this.resourceIndex.get(id);
-  }
-
-  isWater(biomeIdx: number): boolean {
-    return this.biomes[biomeIdx]?.kind === 'water';
-  }
-
-  /** Pick a land biome from climate inputs (all 0..1). */
-  classifyLand(height: number, temperature: number, rainfall: number): number {
-    for (const i of this.landRules) {
-      const r = this.biomes[i]!.rules;
-      if (r.height && (height < r.height[0] || height > r.height[1])) continue;
-      if (r.temperature && (temperature < r.temperature[0] || temperature > r.temperature[1])) continue;
-      if (r.rainfall && (rainfall < r.rainfall[0] || rainfall > r.rainfall[1])) continue;
-      return i;
+    if (!this.worldgen) throw new Error('No content pack defines `worldgen`');
+    const B = this.blocks;
+    this.solid = new Uint8Array(B.map((b) => (b.solid ? 1 : 0)));
+    this.opacity = new Float32Array(B.map((b) => b.opacity));
+    this.emission = new Float32Array(B.map((b) => b.light));
+    this.blockItem = new Int32Array(B.map((b) => (this.itemT.idx(b.id) ?? -1)));
+    this.floorItem = new Int32Array(this.floors.map((f) => (this.itemT.idx(f.id) ?? -1)));
+    this.floorSpeed = new Float32Array(this.floors.map((f) => f.speed));
+    for (const b of B) for (const d of b.drops ?? []) this.req('item', d.item, `Block "${b.id}" drop`);
+    for (const f of this.floors) for (const d of f.drops ?? []) this.req('item', d.item, `Floor "${f.id}" drop`);
+    for (const it of this.items) {
+      if (it.places) this.req('block', it.places, `Item "${it.id}" places`);
+      if (it.placesFloor) this.req('floor', it.placesFloor, `Item "${it.id}" placesFloor`);
     }
-    return this.gen.fallbackLand;
+    for (const r of this.recipes) {
+      this.req('item', r.output.item, `Recipe "${r.id}" output`);
+      for (const i of r.inputs) this.req('item', i.item, `Recipe "${r.id}" input`);
+    }
+    for (const b of this.biomes) {
+      this.req('floor', b.floor, `Biome "${b.id}" floor`);
+      for (const f of b.features) this.req('block', f.block, `Biome "${b.id}" feature`);
+    }
+    const g = this.worldgen;
+    this.req('liquid', g.water, 'worldgen.water');
+    if (g.lava) this.req('liquid', g.lava, 'worldgen.lava');
+    for (const k of ['shore', 'riverbed', 'mountainFloor'] as const) this.req('floor', g[k], `worldgen.${k}`);
+    for (const k of ['mountainRock', 'bedrock', 'stairsDown', 'stairsUp'] as const) this.req('block', g[k], `worldgen.${k}`);
+    g.caves.forEach((c, n) => {
+      this.req('floor', c.floor, `cave level ${n + 1} floor`);
+      this.req('block', c.rock, `cave level ${n + 1} rock`);
+      for (const o of c.ores) this.req('block', o.block, `cave level ${n + 1} ore`);
+      for (const f of c.features) this.req('block', f.block, `cave level ${n + 1} feature`);
+      if (c.liquid) this.req('liquid', c.liquid.id, `cave level ${n + 1} liquid`);
+    });
+    for (const k of this.starterKit) this.req('item', k.item, 'starterKit');
+  }
+
+  /** Items dropped when a block (or floor) breaks: explicit drops, else its own item. */
+  dropsOf(block: number, rand: () => number, floor = false): { item: number; count: number }[] {
+    const def = floor ? this.floors[block] : this.blocks[block];
+    if (!def) return [];
+    if (def.drops) {
+      const out: { item: number; count: number }[] = [];
+      for (const d of def.drops) {
+        if (rand() > d.chance) continue;
+        const n = d.count[0] + Math.floor(rand() * (d.count[1] - d.count[0] + 1));
+        if (n > 0) out.push({ item: this.itemIdx(d.item)!, count: n });
+      }
+      return out;
+    }
+    const it = (floor ? this.floorItem : this.blockItem)[block]!;
+    return it >= 0 ? [{ item: it, count: 1 }] : [];
   }
 
   toDTO(): RegistryDTO {
     return {
-      packs: [...this.packs],
-      biomes: [...this.biomes],
-      resources: [...this.resources],
-      species: [...this.species],
-      generator: this.generatorSpec!,
+      packs: [...this.packs], blocks: [...this.blocks], floors: [...this.floors], liquids: [...this.liquids], items: [...this.items],
+      recipes: [...this.recipes], biomes: [...this.biomes], species: [...this.species], worldgen: this.worldgen, starterKit: this.starterKit,
     };
   }
 }
 
-/** Format zod issues for display in the UI / logs. */
 export function formatIssues(err: z.ZodError): string {
   return err.issues.map((i) => `${i.path.join('.') || '(root)'}: ${i.message}`).join('; ');
 }

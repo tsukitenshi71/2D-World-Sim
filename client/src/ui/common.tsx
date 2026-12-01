@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { biomeRgb, overviewPixel } from '../../../shared/render/palette.ts';
-import { SPEEDS, dateFromTick, daylight, seasonalSwing, type WorldDate } from '../../../shared/sim/clock.ts';
+import { SPEEDS, dateFromTick, daylight, type WorldDate } from '../../../shared/sim/clock.ts';
 import type { WorldEvent } from '../../../shared/protocol.ts';
 import type { ClientState, WorldClient } from '../net/client.ts';
-import type { WorldView } from '../render/WorldView.ts';
+import { mapPalette, mapPixel } from '../../../shared/game/map.ts';
 import { browserNotify, categoryOf, loadPrefs, shouldNotify } from './notify.ts';
 
 export function useInterval(fn: () => void, ms: number, deps: unknown[] = []): void {
@@ -36,7 +35,7 @@ export function DateLabel({ s, compact }: { s: ClientState; compact?: boolean })
 
 export function SpeedControls({ client, s, compact }: { client: WorldClient; s: ClientState; compact?: boolean }) {
   const sim = s.sim;
-  const disabled = s.role !== 'god' || s.conn !== 'online';
+  const disabled = s.role !== 'admin' || (s.conn !== 'online' && !client.offline);
   const speeds = compact ? [1, 5, 25, 100] : SPEEDS;
   return (
     <div className="speed">
@@ -96,78 +95,80 @@ export function EventList({ events, limit = 50, s }: { events: WorldEvent[]; lim
   );
 }
 
-/** Small live map drawn from the client's tile mirror. Click to jump the main view. */
-export function Minimap({ client, s, view, size = 180, onJump, night }: {
-  client: WorldClient; s: ClientState; view?: WorldView | null; size?: number; onJump?: (x: number, y: number) => void; night?: boolean;
+/** Live map of one level with player markers. Uses the host's map image, or the local world when offline. */
+export function Minimap({ client, s, z = 0, size = 180, onJump, follow }: {
+  client: WorldClient; s: ClientState; z?: number; size?: number; onJump?: (x: number, y: number) => void; follow?: { x: number; y: number } | null;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
-  const base = useRef<ImageData | null>(null);
-  const dirty = useRef(true);
-
-  useEffect(() => client.onChunks(() => (dirty.current = true)), [client]);
-  useEffect(() => {
-    dirty.current = true;
-  }, [s.worldVersion]);
-
+  const img = useRef<HTMLImageElement | HTMLCanvasElement | null>(null);
+  const loadedFor = useRef('');
   useEffect(() => {
     let raf = 0;
-    let lastPaint = 0;
+    let lastLoad = 0;
     const draw = (now: number) => {
       raf = requestAnimationFrame(draw);
       const cv = ref.current;
-      const grid = client.grid;
-      const reg = client.registry;
-      if (!cv || !grid || !reg) return;
-      const aspect = grid.width / grid.height;
-      const w = aspect >= 1 ? size : Math.round(size * aspect);
-      const h = aspect >= 1 ? Math.round(size / aspect) : size;
+      const meta = client.state.meta;
+      if (!cv || !meta) return;
+      const key = `${meta.id}:${z}`;
+      if (key !== loadedFor.current || now - lastLoad > 10000) {
+        loadedFor.current = key;
+        lastLoad = now;
+        if (client.offline && client.world && client.registry) {
+          const w = client.world;
+          const c = document.createElement('canvas');
+          c.width = w.width;
+          c.height = w.height;
+          const ctx = c.getContext('2d')!;
+          const data = ctx.createImageData(w.width, w.height);
+          const pal = mapPalette(client.registry);
+          const off = z * w.levelSize;
+          for (let i = 0; i < w.levelSize; i++) mapPixel(w, pal, off + i, data.data, i * 4);
+          ctx.putImageData(data, 0, 0);
+          img.current = c;
+        } else {
+          const im = new Image();
+          im.onload = () => (img.current = im);
+          im.src = `/api/map?z=${z}&t=${Math.floor(Date.now() / 10000)}`;
+        }
+      }
+      const w = size;
+      const h = Math.round(size * (meta.height / meta.width));
       if (cv.width !== w || cv.height !== h) {
         cv.width = w;
         cv.height = h;
-        dirty.current = true;
       }
       const ctx = cv.getContext('2d')!;
-      const st = client.state;
-      const d = st.meta ? dateFromTick(st.meta.tick, st.meta.calendar) : null;
-      if (dirty.current && now - lastPaint > 500) {
-        dirty.current = false;
-        lastPaint = now;
-        const img = ctx.createImageData(w, h);
-        const rgb = reg.biomes.map(biomeRgb);
-        const swing = d ? Math.round(seasonalSwing(d.yearProgress) * 6) / 6 : 0;
-        for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-          const tx = Math.floor((x / w) * grid.width);
-          const ty = Math.floor((y / h) * grid.height);
-          overviewPixel(grid, reg, rgb, ty * grid.width + tx, img.data, (y * w + x) * 4, { seasonSwing: swing });
-        }
-        base.current = img;
+      ctx.imageSmoothingEnabled = false;
+      ctx.fillStyle = '#0b0f14';
+      ctx.fillRect(0, 0, w, h);
+      if (img.current) ctx.drawImage(img.current, 0, 0, w, h);
+      for (const p of client.players.list) {
+        if (p.z !== z || p.mode === 'observer') continue;
+        const me = p.id === client.state.myId;
+        ctx.fillStyle = me ? '#ffe066' : '#ffffff';
+        ctx.strokeStyle = '#000';
+        ctx.beginPath();
+        ctx.arc((p.x / meta.width) * w, (p.y / meta.height) * h, me ? 3.5 : 2.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
       }
-      if (!base.current) return;
-      ctx.putImageData(base.current, 0, 0);
-      if (night && d) {
-        const light = daylight(d.timeOfDay);
-        if (light < 1) {
-          ctx.fillStyle = `rgba(20,30,80,${(1 - light) * 0.5})`;
-          ctx.fillRect(0, 0, w, h);
-        }
-      }
-      if (view) {
-        const vp = view.viewportTiles();
-        ctx.strokeStyle = '#fff';
-        ctx.lineWidth = 1;
-        ctx.strokeRect((vp.x / grid.width) * w + 0.5, (vp.y / grid.height) * h + 0.5, (vp.w / grid.width) * w, (vp.h / grid.height) * h);
+      if (follow) {
+        ctx.strokeStyle = 'rgba(255,255,255,0.8)';
+        ctx.strokeRect((follow.x / meta.width) * w - 6, (follow.y / meta.height) * h - 4, 12, 8);
       }
     };
     raf = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(raf);
-  }, [client, view, size, night]);
-
+  }, [client, z, size, follow]);
+  void s;
   const jump = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!onJump || !client.grid || (e.type === 'pointermove' && e.buttons !== 1)) return;
+    const meta = client.state.meta;
+    if (!onJump || !meta) return;
     const r = e.currentTarget.getBoundingClientRect();
-    onJump(Math.floor(((e.clientX - r.left) / r.width) * client.grid.width), Math.floor(((e.clientY - r.top) / r.height) * client.grid.height));
+    onJump(((e.clientX - r.left) / r.width) * meta.width, ((e.clientY - r.top) / r.height) * meta.height);
   };
-  return <canvas ref={ref} className="minimap" onPointerDown={jump} onPointerMove={jump} />;
+  return <canvas ref={ref} className="minimap" onPointerDown={jump} />;
 }
 
 export function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
@@ -244,7 +245,7 @@ export function Toasts({ client, s }: { client: WorldClient; s: ClientState }) {
 }
 
 export function ConnectionOverlay({ s }: { s: ClientState }) {
-  if (s.conn === 'offline') {
+  if (s.conn === 'offline' && !s.meta) {
     return (
       <div className="overlay">
         <div className="overlay-card">

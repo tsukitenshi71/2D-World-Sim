@@ -1,11 +1,10 @@
 import { useState } from 'react';
 import type { ClientState, WorldClient } from '../net/client.ts';
-import type { WorldView } from '../render/WorldView.ts';
 import { api } from './api.ts';
 import { Modal } from './common.tsx';
 import { NOTIFY_CATEGORIES, loadPrefs, savePrefs, type NotifyPrefs } from './notify.ts';
 
-export function SettingsModal({ client, s, view, onClose }: { client: WorldClient; s: ClientState; view: WorldView | null; onClose: () => void }) {
+export function SettingsModal({ client, s, onClose }: { client: WorldClient; s: ClientState; onClose: () => void }) {
   const [prefs, setPrefs] = useState<NotifyPrefs>(loadPrefs);
   const [name, setName] = useState(() => {
     try {
@@ -14,7 +13,6 @@ export function SettingsModal({ client, s, view, onClose }: { client: WorldClien
       return '';
     }
   });
-  const [weather, setWeather] = useState(view?.showWeather ?? true);
   const [perm, setPerm] = useState(typeof Notification !== 'undefined' ? Notification.permission : 'unsupported');
   const update = (p: NotifyPrefs) => {
     setPrefs(p);
@@ -35,17 +33,6 @@ export function SettingsModal({ client, s, view, onClose }: { client: WorldClien
             }}>Save</button>
           </div>
         </label>
-        <h3>Display</h3>
-        <label>Art style
-          <select id="art-style" defaultValue={view?.artStyle ?? 'realistic'} onChange={(e) => view?.setArtStyle(e.target.value as 'realistic' | 'pixel')}>
-            <option value="realistic">Realistic (GPU, default)</option>
-            <option value="pixel">Pixel art (retro)</option>
-          </select>
-        </label>
-        <label className="check"><input type="checkbox" checked={weather} onChange={(e) => {
-          setWeather(e.target.checked);
-          if (view) view.showWeather = e.target.checked;
-        }} /> Weather effects</label>
         <h3>Notifications</h3>
         <p className="muted small">Choose which events pop up. Events marked with a phase appear once that part of the simulation is built.</p>
         {NOTIFY_CATEGORIES.map((c) => (
@@ -70,7 +57,7 @@ export function SettingsModal({ client, s, view, onClose }: { client: WorldClien
         {client.offline ? <p className="muted small">Phone demo: this world lives only in this page. Install the full app on a PC for a persistent world that keeps running.</p> : <p className="muted small">
           Host {s.appVersion} · {s.clients.length} connected · latency {s.latencyMs ?? '—'} ms. Closing this browser does not stop the world.
         </p>}
-        {s.role === 'god' && !client.offline && (
+        {s.role === 'admin' && !client.offline && (
           <div className="row">
             <button className="btn" onClick={() => api.save()}>Save now</button>
             <button className="btn danger" onClick={() => {
@@ -78,10 +65,11 @@ export function SettingsModal({ client, s, view, onClose }: { client: WorldClien
             }}>Stop host</button>
           </div>
         )}
-        <h3>Keyboard</h3>
+        <h3>Controls</h3>
         <p className="muted small">
-          1–8 tools · [ ] brush size · Space pause · Ctrl+Z / Ctrl+Y undo/redo · WASD/arrows pan · +/− zoom · F whole world ·
-          right/middle-drag pans while painting · two fingers pan & pinch-zoom on touch screens.
+          WASD / arrows move · Shift run · left click use tool / place (hold to keep mining) · right click or F use ladders &amp; stations ·
+          R eat · E inventory &amp; crafting · 1–0 or mouse wheel pick hotbar slot · Ctrl+wheel or +/− zoom · M world map.
+          On phones: joystick to move (push to the edge to run), ⛏ use, ✋ interact, tap the map to aim.
         </p>
       </section>
     </Modal>

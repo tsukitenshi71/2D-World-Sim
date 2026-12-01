@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { appendFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { format } from 'node:util';
-import { WORLD_SIZES, type WorldShape } from '../shared/world.ts';
+import { WORLD_PRESETS } from '../shared/game/world.ts';
 import { APP_VERSION, ensureDirs, loadConfig, resolvePaths } from './config.ts';
 import { loadRegistry } from './content/loader.ts';
 import { WorldHost } from './host.ts';
@@ -35,7 +35,7 @@ const server = createServer();
 const net = new NetHub(server);
 const host = new WorldHost(store, registry, config, {
   broadcast: (m) => net.broadcast(m),
-  broadcastBinary: (d) => net.broadcastBinary(d),
+  clients: () => net.clients(),
   clientCount: () => net.count,
 });
 net.host = host;
@@ -104,8 +104,8 @@ async function boot(): Promise<void> {
       console.error(`Could not load world ${active}; creating a fresh one instead`, e);
     }
   }
-  const [width] = WORLD_SIZES[config.defaultWorld.size] ?? [512];
-  await host.createWorld({ name: 'First World', params: { width, height: width, shape: config.defaultWorld.shape as WorldShape } });
+  const size = WORLD_PRESETS[config.defaultWorld.size] ?? 256;
+  await host.createWorld({ name: 'First World', params: { width: size, height: size } });
 }
 
 boot().catch((e) => {

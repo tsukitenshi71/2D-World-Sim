@@ -1,45 +1,55 @@
-// WorldHost: owns the active world, runs the fixed-step simulation loop
-// independently of any connected browser, autosaves, and checkpoints.
+// WorldHost: owns the active world and the authoritative Game. Runs a fixed
+// 30 Hz physics loop plus the world clock independently of any browser,
+// streams chunks to subscribed clients, autosaves and checkpoints.
 import { Worker } from 'node:worker_threads';
 import { randomUUID } from 'node:crypto';
 import { deflateRaw } from 'node:zlib';
 import { promisify } from 'node:util';
 import type { ContentRegistry } from '../shared/content/registry.ts';
-import { applyEdit, applyUndo, UndoRecord, type EditCommand } from '../shared/edits.ts';
-import {
-  BIN_CHUNKS, BIN_ENTITIES, BIN_WORLD, encodeBinary, type ChunksFrameHeader, type EventSeverity, type ServerMessage,
-  type SimStatus, type TileInfo, type WorldEvent, type WorldFrameHeader, type WorldMeta,
-} from '../shared/protocol.ts';
-import { BASE_TICKS_PER_SECOND, SPEEDS, dateFromTick, daylight, formatDate } from '../shared/sim/clock.ts';
-import { DEFAULT_SYSTEMS, seedHashOf, type SimContext, type SimSystem } from '../shared/sim/systems.ts';
-import { AnimalSystem } from '../shared/sim/animals.ts';
-import {
-  CLIENT_LAYERS, FLAG_COAST, FLAG_EDITED, LAYERS, SEA_LEVEL, WorldGrid, defaultGenParams, effectiveTemperature,
-  landHeight01, type WorldGenParams,
-} from '../shared/world.ts';
-import { renderOverview } from '../shared/render/palette.ts';
-import { inspectTile } from '../shared/inspect.ts';
+import { Game, type Action, type Player, type PlayerSave } from '../shared/game/game.ts';
+import { PHYS_DT, PHYS_HZ, type Appearance, type MoveInput } from '../shared/game/player.ts';
+import { renderMap } from '../shared/game/map.ts';
+import { CHUNK_BYTES, TileWorld, defaultGenParams, type WorldGenParams } from '../shared/game/world.ts';
+import { BIN_CHUNKS, encodeBinary, type ChunksFrameHeader, type EventSeverity, type ServerMessage, type SimStatus, type WorldEvent, type WorldMeta } from '../shared/protocol.ts';
+import { BASE_TICKS_PER_SECOND, SPEEDS, dateFromTick, formatDate } from '../shared/sim/clock.ts';
 import type { HostConfig } from './config.ts';
 import { encodePng } from './png.ts';
 import type { Palette, SimState, WorldStore } from './store.ts';
 
 const deflateRawAsync = promisify(deflateRaw);
-const LOOP_MS = 50;
-const TICK_BUDGET_MS = 30;
-const MAX_UNDO = 60;
+const LOOP_MS = 1000 / PHYS_HZ;
+const MAX_UNDO_PLAYERS = 0;
+void MAX_UNDO_PLAYERS;
 
 export interface PerfSample {
   t: number;
   tickMs: number;
+  physMs: number;
   tps: number;
   rssMb: number;
   heapMb: number;
   clients: number;
+  players: number;
+  chunksSent: number;
+}
+
+/** Per-connection streaming state, owned by the net layer but used by the host. */
+export interface StreamClient {
+  id: string;
+  playerId: string | null;
+  z: number;
+  /** chunk ids the client wants */
+  wanted: Set<number>;
+  /** chunk ids already sent (and still current) */
+  sent: Set<number>;
+  sendJson(msg: ServerMessage): void;
+  sendBinary(data: Uint8Array): void;
+  lastMeRev: number;
 }
 
 export interface HostHooks {
   broadcast(msg: ServerMessage): void;
-  broadcastBinary(data: Uint8Array): void;
+  clients(): Iterable<StreamClient>;
   clientCount(): number;
 }
 
@@ -47,20 +57,19 @@ export function makeWorldId(): string {
   return `w_${randomUUID().slice(0, 8)}`;
 }
 
-export function generateInWorker(
-  params: WorldGenParams, reg: ContentRegistry, heightmap?: Uint8Array, onProgress?: (stage: string, f: number) => void,
-): Promise<{ grid: WorldGrid; report: Record<string, number> }> {
+export function generateInWorker(params: WorldGenParams, reg: ContentRegistry): Promise<{ world: TileWorld; spawn: WorldMeta['spawn']; report: Record<string, unknown> }> {
   return new Promise((resolve, reject) => {
-    const worker = new Worker(new URL('./genworker.ts', import.meta.url), {
-      workerData: { params, registry: reg.toDTO(), heightmap },
-    });
+    const worker = new Worker(new URL('./genworker.ts', import.meta.url), { workerData: { params, registry: reg.toDTO() } });
     worker.on('message', (m) => {
-      if (m.type === 'progress') onProgress?.(m.stage, m.fraction);
-      if (m.type === 'done') {
-        const layers = Object.fromEntries(LAYERS.map((l, k) => [l, m.layers[k] as Uint8Array]));
-        resolve({ grid: new WorldGrid(params.width, params.height, layers), report: m.report });
-        void worker.terminate();
-      }
+      if (m.type !== 'done') return;
+      const w = new TileWorld(params.width, params.height, m.levels);
+      w.floor.set(m.floor);
+      w.block.set(m.block);
+      w.liquid.set(m.liquid);
+      w.liquidType.set(m.liquidType);
+      w.biome.set(m.biome);
+      resolve({ world: w, spawn: m.report.spawn, report: m.report });
+      void worker.terminate();
     });
     worker.on('error', reject);
     worker.on('exit', (code) => code !== 0 && reject(new Error(`Generator exited with code ${code}`)));
@@ -69,38 +78,33 @@ export function generateInWorker(
 
 export class WorldHost {
   meta!: WorldMeta;
-  grid!: WorldGrid;
+  world!: TileWorld;
+  game!: Game;
   sim: SimState = { speed: 1, paused: false };
-  animals!: AnimalSystem;
-  private lastEntityFlush = 0;
-  private systems: SimSystem[] = DEFAULT_SYSTEMS;
-  private seedHash = 0;
-  private dirtySave = new Set<number>();
-  private dirtyNet = new Set<number>();
-  private undoStack: UndoRecord[] = [];
-  private redoStack: UndoRecord[] = [];
-  private strokes = new Map<string, UndoRecord>();
-  private timer?: NodeJS.Timeout;
-  private lastLoop = 0;
-  private tickDebt = 0;
-  private lastSave = Date.now();
-  private lastNetFlush = 0;
-  private lastStatus = 0;
-  private windowTicks = 0;
-  private windowMs = 0;
-  private windowStart = Date.now();
-  private stats = { tps: 0, tickMs: 0, lagging: false };
-  readonly perf: PerfSample[] = [];
-  private lastCheckpointYear = 0;
-  busy: string | null = null;
-  readonly startedAt = Date.now();
-  lastSaveAt: string | null = null;
-  lastSaveMs = 0;
-
   readonly store: WorldStore;
   readonly reg: ContentRegistry;
   readonly config: HostConfig;
   readonly hooks: HostHooks;
+  private dirtySave = new Set<number>();
+  private dirtyNet = new Set<number>();
+  private timer?: NodeJS.Timeout;
+  private lastLoop = 0;
+  private physDebt = 0;
+  private tickDebt = 0;
+  private lastSave = Date.now();
+  private lastStatus = 0;
+  private lastPlayers = 0;
+  private lastStream = 0;
+  private window = { ticks: 0, tickMs: 0, physMs: 0, start: Date.now(), sent: 0 };
+  private stats = { tps: 0, tickMs: 0, physMs: 0, lagging: false };
+  readonly perf: PerfSample[] = [];
+  private lastCheckpointYear = 0;
+  private mapCache = new Map<number, { png: Buffer; at: number }>();
+  private mapDirty = new Set<number>();
+  busy: string | null = null;
+  readonly startedAt = Date.now();
+  lastSaveAt: string | null = null;
+  lastSaveMs = 0;
 
   constructor(store: WorldStore, reg: ContentRegistry, config: HostConfig, hooks: HostHooks) {
     this.store = store;
@@ -109,84 +113,68 @@ export class WorldHost {
     this.hooks = hooks;
   }
 
-  // ----------------------------------------------------------- lifecycle
   get palette(): Palette {
-    return { biomes: this.reg.biomes.map((b) => b.id), resources: this.reg.resources.map((r) => r.id) };
+    return { floors: this.reg.floors.map((f) => f.id), blocks: this.reg.blocks.map((b) => b.id), liquids: this.reg.liquids.map((l) => l.id) };
   }
 
   hasWorld(): boolean {
     return !!this.meta;
   }
 
-  /** Load a world from the store, remapping content indices if packs changed since it was saved. */
+  // ---------------------------------------------------------------- lifecycle
   load(id: string): void {
     const stored = this.store.loadWorld(id);
-    this.remapPalette(stored.grid, stored.palette);
-    this.install(stored.meta, stored.grid, stored.sim);
-    const ents = this.store.loadEntities(id);
-    if (ents) this.animals.load(ents);
-    else {
-      // Worlds from before wildlife existed get their animals now.
-      const n = this.animals.populate(this.grid, this.seedHash);
-      if (n > 0) this.logEvent('fauna.populated', 'important', `Wild animals spread across the land (${n} in ${this.reg.species.length} species).`);
-    }
+    this.remapPalette(stored.world, stored.palette);
+    this.install(stored.meta, stored.world, stored.sim);
     this.store.setSetting('active_world', id);
   }
 
-  private remapPalette(grid: WorldGrid, palette: Palette): void {
+  private remapPalette(world: TileWorld, pal: Palette): void {
     const cur = this.palette;
-    const same = palette.biomes.join() === cur.biomes.join() && palette.resources.join() === cur.resources.join();
-    if (same) return;
-    const bmap = palette.biomes.map((id) => this.reg.biomeIdx(id) ?? this.reg.gen.fallbackLand);
-    const rmap = [0, ...palette.resources.map((id) => (this.reg.resourceIdx(id) ?? -1) + 1)];
-    const { biome, resource, height } = grid.layers;
-    for (let i = 0; i < grid.size; i++) {
-      let b = bmap[biome[i]!] ?? this.reg.gen.fallbackLand;
-      if (height[i]! < SEA_LEVEL && !this.reg.isWater(b)) b = this.reg.gen.shallowWater;
-      biome[i] = b;
-      resource[i] = rmap[resource[i]!] ?? 0;
-    }
+    if (pal.floors.join() === cur.floors.join() && pal.blocks.join() === cur.blocks.join() && pal.liquids.join() === cur.liquids.join()) return;
+    const fm = new Uint16Array(pal.floors.map((id) => this.reg.floorIdx(id) ?? 1));
+    const bm = new Uint16Array(pal.blocks.map((id) => this.reg.blockIdx(id) ?? 0));
+    const lm = new Uint8Array(pal.liquids.map((id) => this.reg.liquidIdx(id) ?? 0));
+    world.remap(fm, bm, lm);
   }
 
-  private install(meta: WorldMeta, grid: WorldGrid, sim: SimState): void {
+  private install(meta: WorldMeta, world: TileWorld, sim: SimState): void {
+    // save players of the previous world
+    if (this.game) for (const p of this.game.players.values()) this.savePlayer(p);
     this.meta = meta;
-    this.grid = grid;
+    this.world = world;
     this.sim = { speed: (SPEEDS as readonly number[]).includes(sim.speed) ? sim.speed : 1, paused: !!sim.paused };
-    this.seedHash = seedHashOf(meta.params.seed);
     this.dirtySave.clear();
     this.dirtyNet.clear();
-    this.undoStack = [];
-    this.redoStack = [];
-    this.strokes.clear();
+    this.mapCache.clear();
+    this.physDebt = 0;
     this.tickDebt = 0;
     this.lastCheckpointYear = dateFromTick(meta.tick, meta.calendar).year;
-    this.animals = new AnimalSystem(this.reg);
+    this.game = new Game(world, this.reg, meta.spawn, meta.params.seed, {
+      touch: (x, y, z) => this.touch(x, y, z),
+      event: (type, sev, msg, data) => this.logEvent(type, sev, msg, data),
+    });
   }
 
-  async createWorld(opts: {
-    name: string; params: Partial<WorldGenParams>; heightmap?: Uint8Array; daysPerSeason?: number; activate?: boolean;
-  }): Promise<WorldMeta> {
+  async createWorld(opts: { name: string; params: Partial<WorldGenParams>; daysPerSeason?: number; activate?: boolean }): Promise<WorldMeta> {
     if (this.busy) throw new Error(`Host is busy: ${this.busy}`);
     this.busy = `Generating "${opts.name}"`;
     this.hooks.broadcast({ type: 'worldLoading', message: this.busy });
     try {
       const params = defaultGenParams(opts.params);
-      const { grid, report } = await generateInWorker(params, this.reg, opts.heightmap);
+      const { world, spawn, report } = await generateInWorker(params, this.reg);
       const ts = new Date().toISOString();
       const meta: WorldMeta = {
-        id: makeWorldId(), name: opts.name, width: params.width, height: params.height, params,
-        calendar: { daysPerSeason: opts.daysPerSeason ?? 10 }, tick: 0, createdAt: ts, updatedAt: ts,
-        parentWorldId: null, parentSnapshotId: null, origin: opts.heightmap ? 'imported-heightmap' : 'generated',
+        id: makeWorldId(), name: opts.name, kind: 'layered', width: params.width, height: params.height, levels: world.levels, params,
+        calendar: { daysPerSeason: opts.daysPerSeason ?? 10 }, tick: 0, spawn, createdAt: ts, updatedAt: ts,
+        parentWorldId: null, parentSnapshotId: null, origin: 'generated',
       };
-      this.store.createWorld(meta, grid, this.palette, { speed: 1, paused: false });
-      const fauna = new AnimalSystem(this.reg);
-      const spawned = fauna.populate(grid, seedHashOf(params.seed));
-      this.store.saveEntities(meta.id, fauna.serialize());
-      this.store.setThumbnail(meta.id, this.thumbnail(grid));
+      this.store.createWorld(meta, world, this.palette, { speed: 1, paused: false });
+      this.store.saveBiomes(meta.id, world.biome);
+      this.store.setThumbnail(meta.id, this.thumbnail(world));
       this.store.addEvent(meta.id, 0, 'world.created', 'important',
-        `The world "${meta.name}" was shaped from seed "${params.seed}" (${params.width}×${params.height}, ${params.shape}).`,
-        { ...report, seed: params.seed });
-      if (spawned) this.store.addEvent(meta.id, 0, 'fauna.populated', 'info', `${spawned} wild animals of ${this.reg.species.length} species roam the new world.`);
+        `The world "${meta.name}" was shaped from seed "${params.seed}" (${params.width}×${params.height}, ${world.levels - 1} cave levels).`,
+        { seed: params.seed, ms: report.ms });
       if (opts.activate !== false) await this.activate(meta.id);
       return meta;
     } finally {
@@ -194,12 +182,11 @@ export class WorldHost {
     }
   }
 
-  /** Save the current world and switch every client to another one. */
   async activate(id: string): Promise<void> {
     if (this.meta) this.save('switch');
     this.load(id);
     this.logEvent('host.world_loaded', 'info', `World "${this.meta.name}" loaded at ${formatDate(dateFromTick(this.meta.tick, this.meta.calendar))}.`);
-    await this.sendWorldToAll();
+    this.sendWorldToAll();
   }
 
   start(): void {
@@ -212,50 +199,50 @@ export class WorldHost {
     this.timer = undefined;
   }
 
-  // -------------------------------------------------------------- the loop
+  // ------------------------------------------------------------------- loop
   private loop(): void {
     const now = performance.now();
-    const dt = Math.min(1000, now - this.lastLoop);
+    const dt = Math.min(500, now - this.lastLoop);
     this.lastLoop = now;
     if (!this.meta || this.busy) return;
     const paused = this.sim.paused || (this.config.pauseWhenNoClients && this.hooks.clientCount() === 0);
     if (!paused) {
+      // player physics in real time
+      const p0 = performance.now();
+      this.physDebt += dt / 1000;
+      let steps = 0;
+      while (this.physDebt >= PHYS_DT && steps < 6) {
+        this.game.step();
+        this.physDebt -= PHYS_DT;
+        steps++;
+      }
+      if (this.physDebt > PHYS_DT * 6) this.physDebt = 0;
+      this.window.physMs += performance.now() - p0;
+      // world clock at speed
+      const t0 = performance.now();
       this.tickDebt += (dt / 1000) * BASE_TICKS_PER_SECOND * this.sim.speed;
-      const start = performance.now();
       let ran = 0;
-      while (this.tickDebt >= 1 && performance.now() - start < TICK_BUDGET_MS) {
-        this.step();
+      while (this.tickDebt >= 1 && performance.now() - t0 < 20) {
+        this.worldTick();
         this.tickDebt -= 1;
         ran++;
       }
-      const spent = performance.now() - start;
-      this.windowTicks += ran;
-      this.windowMs += spent;
-      // Never let debt grow unbounded: drop what we cannot catch up on.
       const maxDebt = BASE_TICKS_PER_SECOND * this.sim.speed * 0.5;
       this.stats.lagging = this.tickDebt > maxDebt;
       if (this.tickDebt > maxDebt) this.tickDebt = maxDebt;
+      this.window.ticks += ran;
+      this.window.tickMs += performance.now() - t0;
     }
     const wall = Date.now();
-    if (wall - this.windowStart >= 1000) {
-      const secs = (wall - this.windowStart) / 1000;
-      this.stats.tps = this.windowTicks / secs;
-      this.stats.tickMs = this.windowTicks ? this.windowMs / this.windowTicks : 0;
-      this.windowTicks = 0;
-      this.windowMs = 0;
-      this.windowStart = wall;
-      const mem = process.memoryUsage();
-      this.perf.push({ t: wall, tickMs: this.stats.tickMs, tps: this.stats.tps, rssMb: mem.rss / 1048576, heapMb: mem.heapUsed / 1048576, clients: this.hooks.clientCount() });
-      if (this.perf.length > 600) this.perf.shift();
+    if (wall - this.lastPlayers >= 50) {
+      this.lastPlayers = wall;
+      this.sendPlayers();
     }
-    if (wall - this.lastNetFlush >= 250) {
-      this.lastNetFlush = wall;
-      void this.flushNet();
+    if (wall - this.lastStream >= 100) {
+      this.lastStream = wall;
+      void this.stream();
     }
-    if (wall - this.lastEntityFlush >= 200 && this.hooks.clientCount() > 0) {
-      this.lastEntityFlush = wall;
-      void this.entityFrame().then((f) => f && this.hooks.broadcastBinary(f));
-    }
+    if (wall - this.window.start >= 1000) this.sampleStats(wall);
     if (wall - this.lastStatus >= 250) {
       this.lastStatus = wall;
       this.hooks.broadcast({ type: 'sim', sim: this.status() });
@@ -263,115 +250,155 @@ export class WorldHost {
     if (wall - this.lastSave >= this.config.autosaveSeconds * 1000) this.save('autosave');
   }
 
-  /** Advance the world exactly one tick (also used by tests and benchmarks). */
-  step(): void {
-    this.meta.tick++;
-    const ctx: SimContext = {
-      grid: this.grid, reg: this.reg, tick: this.meta.tick, seedHash: this.seedHash, calendar: this.meta.calendar,
-      touch: (i) => this.touch(i),
-      emit: (type, severity, message, data) => this.logEvent(type, severity, message, data),
-    };
-    for (const s of this.systems) if (this.meta.tick % s.interval === 0) s.run(ctx);
-    this.animals.step(this.grid, this.meta.tick, this.seedHash, daylight(dateFromTick(this.meta.tick, this.meta.calendar).timeOfDay), {
-      emit: ctx.emit, touch: ctx.touch,
+  private sampleStats(wall: number): void {
+    const secs = (wall - this.window.start) / 1000;
+    this.stats.tps = this.window.ticks / secs;
+    this.stats.tickMs = this.window.ticks ? this.window.tickMs / this.window.ticks : 0;
+    this.stats.physMs = this.window.physMs / secs / PHYS_HZ;
+    const mem = process.memoryUsage();
+    this.perf.push({
+      t: wall, tickMs: this.stats.tickMs, physMs: this.stats.physMs, tps: this.stats.tps, rssMb: mem.rss / 1048576, heapMb: mem.heapUsed / 1048576,
+      clients: this.hooks.clientCount(), players: this.game.players.size, chunksSent: this.window.sent,
     });
-    const year = dateFromTick(this.meta.tick, this.meta.calendar).year;
+    if (this.perf.length > 600) this.perf.shift();
+    this.window = { ticks: 0, tickMs: 0, physMs: 0, start: wall, sent: 0 };
+  }
+
+  /** One world-clock tick (calendar now; ecosystems and civilizations plug in here). */
+  worldTick(): void {
+    const prev = dateFromTick(this.meta.tick, this.meta.calendar);
+    this.meta.tick++;
+    const cur = dateFromTick(this.meta.tick, this.meta.calendar);
+    if (cur.year !== prev.year) this.logEvent('calendar.new_year', 'info', `Year ${cur.year} begins.`, { year: cur.year });
+    else if (cur.seasonIndex !== prev.seasonIndex) this.logEvent('calendar.season', 'info', `${cur.season} arrives.`, { season: cur.season });
     const every = this.config.checkpointEveryYears;
-    if (every > 0 && year - this.lastCheckpointYear >= every) {
-      this.lastCheckpointYear = year;
-      this.checkpoint(`Start of year ${year}`, true);
+    if (every > 0 && cur.year - this.lastCheckpointYear >= every) {
+      this.lastCheckpointYear = cur.year;
+      this.checkpoint(`Start of year ${cur.year}`, true);
     }
   }
 
-  private touch(i: number): void {
-    const c = this.grid.chunkOf(i);
+  private touch(x: number, y: number, z: number): void {
+    if (!this.world.inBounds(x, y, z)) return;
+    const c = this.world.chunkId(x, y, z);
     this.dirtySave.add(c);
     this.dirtyNet.add(c);
+    this.mapDirty.add(z);
   }
 
   status(): SimStatus {
     return {
       tick: this.meta?.tick ?? 0, speed: this.sim.speed, paused: this.sim.paused, tps: Math.round(this.stats.tps * 10) / 10,
-      tickMs: Math.round(this.stats.tickMs * 1000) / 1000, lagging: this.stats.lagging, population: 0, civilizations: 0, fauna: this.animals?.count ?? 0,
+      tickMs: Math.round(this.stats.tickMs * 1000) / 1000, lagging: this.stats.lagging, population: 0, civilizations: 0, fauna: 0,
+      players: this.game?.players.size ?? 0,
     };
   }
 
-  // ------------------------------------------------------------ controls
   setSpeed(speed: number): void {
     this.sim.speed = speed;
     this.tickDebt = 0;
     this.hooks.broadcast({ type: 'sim', sim: this.status() });
   }
 
-  setPaused(paused: boolean, who = 'A player'): void {
+  setPaused(paused: boolean, who = 'Someone'): void {
     if (this.sim.paused === paused) return;
     this.sim.paused = paused;
-    this.tickDebt = 0;
     this.logEvent(paused ? 'host.paused' : 'host.resumed', 'info', `${who} ${paused ? 'paused' : 'resumed'} time.`);
     this.hooks.broadcast({ type: 'sim', sim: this.status() });
   }
 
-  edit(strokeId: string, cmd: EditCommand): void {
-    let rec = this.strokes.get(strokeId);
-    if (!rec) {
-      rec = new UndoRecord(cmd.tool === 'paint' ? `paint ${cmd.biome}` : cmd.tool);
-      this.strokes.set(strokeId, rec);
-      if (this.strokes.size > 32) this.strokes.delete(this.strokes.keys().next().value!);
+  // ---------------------------------------------------------------- players
+  joinPlayer(key: string, name: string, appearance?: Partial<Appearance>): Player {
+    const save = this.store.loadPlayer(this.meta.id, key) as PlayerSave | null;
+    const p = this.game.join(key, name, appearance, save);
+    this.savePlayer(p);
+    return p;
+  }
+
+  leavePlayer(id: string): void {
+    const p = this.game.players.get(id);
+    if (!p) return;
+    this.savePlayer(p);
+    this.game.leave(id);
+    this.logEvent('player.left', 'info', `${p.name} left the world.`);
+  }
+
+  private savePlayer(p: Player): void {
+    if (!this.meta) return;
+    this.store.savePlayer(this.meta.id, p.key, p.name, this.game.save(p));
+  }
+
+  input(playerId: string, input: MoveInput): void {
+    this.game.setInput(playerId, input);
+  }
+
+  act(playerId: string, action: Action) {
+    return this.game.act(playerId, action);
+  }
+
+  // ------------------------------------------------------------- streaming
+  private sendPlayers(): void {
+    const list = [...this.game.players.values()].map((p) => this.game.view(p));
+    const msg: ServerMessage = { type: 'players', t: Date.now(), list };
+    const dmg = this.game.damageList();
+    for (const c of this.hooks.clients()) {
+      c.sendJson(msg);
+      if (dmg.length) c.sendJson({ type: 'damage', list: dmg });
+      if (c.playerId) {
+        const p = this.game.players.get(c.playerId);
+        if (p && p.rev !== c.lastMeRev) {
+          c.lastMeRev = p.rev;
+          c.sendJson({ type: 'me', me: this.game.private(p) });
+        }
+      }
     }
-    const { changed } = applyEdit(this.grid, this.reg, cmd, rec);
-    for (const i of changed) this.touch(i);
   }
 
-  endStroke(strokeId: string, who = 'A god'): { canUndo: boolean; canRedo: boolean } {
-    const rec = this.strokes.get(strokeId);
-    this.strokes.delete(strokeId);
-    if (rec && rec.size > 0) {
-      this.undoStack.push(rec);
-      if (this.undoStack.length > MAX_UNDO) this.undoStack.shift();
-      this.redoStack = [];
-      if (rec.size >= 400) this.logEvent('god.terrain', 'info', `${who} reshaped the land (${rec.label}, ${rec.size} tiles).`, { tool: rec.label, tiles: rec.size });
+  /** Send changed chunks to subscribers and newly wanted chunks to each client. */
+  private async stream(): Promise<void> {
+    if (!this.meta) return;
+    const changed = [...this.dirtyNet];
+    this.dirtyNet.clear();
+    for (const c of changed) for (const cl of this.hooks.clients()) cl.sent.delete(c);
+    for (const cl of this.hooks.clients()) {
+      const need: number[] = [];
+      for (const c of cl.wanted) if (!cl.sent.has(c) && c < this.world.totalChunks) need.push(c);
+      if (!need.length) continue;
+      const batch = need.slice(0, 48);
+      for (const c of batch) cl.sent.add(c);
+      const raw = new Uint8Array(batch.length * CHUNK_BYTES);
+      batch.forEach((c, k) => raw.set(this.world.packChunk(c), k * CHUNK_BYTES));
+      const header: ChunksFrameHeader = { worldId: this.meta.id, chunks: batch, compressed: 'deflate-raw' };
+      cl.sendBinary(encodeBinary(BIN_CHUNKS, header, await deflateRawAsync(raw, { level: 1 })));
+      this.window.sent += batch.length;
     }
-    return this.undoState();
   }
 
-  undoState(): { canUndo: boolean; canRedo: boolean } {
-    return { canUndo: this.undoStack.length > 0, canRedo: this.redoStack.length > 0 };
+  sendWorldTo(c: StreamClient): void {
+    c.sent.clear();
+    c.sendJson({ type: 'world', meta: this.meta, content: this.reg.toDTO() });
+    c.sendJson({ type: 'events', events: this.store.listEvents(this.meta.id, { limit: 60 }) });
+    c.sendJson({ type: 'sim', sim: this.status() });
   }
 
-  undo(): boolean {
-    const rec = this.undoStack.pop();
-    if (!rec) return false;
-    for (const i of applyUndo(this.grid, rec, 'undo')) this.touch(i);
-    this.redoStack.push(rec);
-    return true;
-  }
-
-  redo(): boolean {
-    const rec = this.redoStack.pop();
-    if (!rec) return false;
-    for (const i of applyUndo(this.grid, rec, 'redo')) this.touch(i);
-    this.undoStack.push(rec);
-    return true;
-  }
-
-  inspect(x: number, y: number, fx?: number, fy?: number): TileInfo | null {
-    const info = inspectTile(this.grid, this.reg, this.meta, x, y);
-    if (info) {
-      const a = this.animals.nearestTo(fx ?? x + 0.5, fy ?? y + 0.5, 1.2);
-      info.animal = a >= 0 ? this.animals.info(a) : null;
+  private sendWorldToAll(): void {
+    for (const c of this.hooks.clients()) {
+      c.playerId = null;
+      this.sendWorldTo(c);
     }
-    return info;
   }
 
-  spawnAnimals(species: string, x: number, y: number, count: number, who = 'A god'): number {
-    const s = this.reg.speciesIdx(species);
-    if (s === undefined) throw new Error(`Unknown species "${species}"`);
-    const ids = this.animals.spawnNear(this.grid, s, x, y, count, this.meta.tick * 7 + x * 31 + y);
-    if (ids.length) this.logEvent('god.spawn', 'info', `${who} brought ${ids.length} ${ids.length > 1 ? (this.reg.species[s]!.plural ?? this.reg.species[s]!.name + 's').toLowerCase() : this.reg.species[s]!.name.toLowerCase()} into the world.`, { species, count: ids.length });
-    return ids.length;
+  /** PNG map of a level (cached, refreshed at most every 10 s when changed). */
+  mapPng(z: number): Buffer {
+    const cached = this.mapCache.get(z);
+    if (cached && (!this.mapDirty.has(z) || Date.now() - cached.at < 10000)) return cached.png;
+    const png = encodePng(this.world.width, this.world.height, renderMap(this.world, this.reg, z));
+    this.mapCache.set(z, { png, at: Date.now() });
+    this.mapDirty.delete(z);
+    return png;
   }
 
-  // ------------------------------------------------------------- events
+  // ------------------------------------------------------------------ events
   logEvent(type: string, severity: EventSeverity, message: string, data?: Record<string, unknown>): WorldEvent | null {
     if (!this.meta) return null;
     const ev = this.store.addEvent(this.meta.id, this.meta.tick, type, severity, message, data);
@@ -383,21 +410,19 @@ export class WorldHost {
     return ev;
   }
 
-  // -------------------------------------------------------- persistence
+  // ------------------------------------------------------------- persistence
   save(reason: 'autosave' | 'manual' | 'shutdown' | 'switch' | 'snapshot'): number {
     if (!this.meta) return 0;
     const t0 = performance.now();
-    const n = this.store.saveWorld(this.meta, this.grid, this.palette, this.sim, this.dirtySave);
-    this.store.saveEntities(this.meta.id, this.animals.serialize());
+    const n = this.store.saveWorld(this.meta, this.world, this.palette, this.sim, this.dirtySave);
     this.dirtySave.clear();
+    for (const p of this.game.players.values()) this.savePlayer(p);
     this.lastSave = Date.now();
     this.lastSaveAt = new Date().toISOString();
     if (reason !== 'autosave' || n > 0) {
       try {
-        this.store.setThumbnail(this.meta.id, this.thumbnail(this.grid));
-      } catch {
-        /* thumbnails are best-effort */
-      }
+        this.store.setThumbnail(this.meta.id, this.thumbnail(this.world));
+      } catch { /* best effort */ }
     }
     this.lastSaveMs = performance.now() - t0;
     if (reason === 'manual') this.logEvent('host.saved', 'info', `World saved (${n} changed chunks).`);
@@ -420,57 +445,19 @@ export class WorldHost {
     this.load(snap.worldId);
     this.sim.paused = true;
     this.logEvent('host.rewound', 'important', `Time was rewound to "${snap.label}".`, { snapshotId });
-    await this.sendWorldToAll();
+    this.sendWorldToAll();
   }
 
-  thumbnail(grid: WorldGrid): Uint8Array {
-    // Downsample to at most 256px wide by sampling a smaller grid view.
-    const step = Math.max(1, Math.ceil(Math.max(grid.width, grid.height) / 256));
-    const w = Math.floor(grid.width / step);
-    const h = Math.floor(grid.height / step);
-    const small = new WorldGrid(Math.ceil(w / 32) * 32, Math.ceil(h / 32) * 32);
+  thumbnail(world: TileWorld): Uint8Array {
+    const step = Math.max(1, Math.ceil(Math.max(world.width, world.height) / 256));
+    const full = renderMap(world, this.reg, 0);
+    const w = Math.floor(world.width / step);
+    const h = Math.floor(world.height / step);
+    const out = new Uint8Array(w * h * 4);
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-      const si = y * step * grid.width + x * step;
-      const di = y * small.width + x;
-      for (const l of LAYERS) small.layers[l][di] = grid.layers[l][si]!;
+      const si = (y * step * world.width + x * step) * 4;
+      out.set(full.subarray(si, si + 4), (y * w + x) * 4);
     }
-    const rgba = renderOverview(small, this.reg);
-    const crop = new Uint8Array(w * h * 4);
-    for (let y = 0; y < h; y++) crop.set(rgba.subarray(y * small.width * 4, (y * small.width + w) * 4), y * w * 4);
-    return encodePng(w, h, crop);
-  }
-
-  // ------------------------------------------------------------ network
-  async worldFrame(): Promise<Uint8Array> {
-    const n = this.grid.size;
-    const raw = new Uint8Array(n * CLIENT_LAYERS.length);
-    CLIENT_LAYERS.forEach((l, k) => raw.set(this.grid.layers[l], k * n));
-    const header: WorldFrameHeader = { worldId: this.meta.id, width: this.grid.width, height: this.grid.height, layers: [...CLIENT_LAYERS], compressed: 'deflate-raw' };
-    return encodeBinary(BIN_WORLD, header, await deflateRawAsync(raw, { level: 3 }));
-  }
-
-  async entityFrame(): Promise<Uint8Array | null> {
-    if (!this.meta) return null;
-    const raw = this.animals.netSnapshot();
-    return encodeBinary(BIN_ENTITIES, { worldId: this.meta.id, count: this.animals.count, tick: this.meta.tick, compressed: 'deflate-raw' }, await deflateRawAsync(raw, { level: 1 }));
-  }
-
-  private async sendWorldToAll(): Promise<void> {
-    this.hooks.broadcast({ type: 'world', meta: this.meta, content: this.reg.toDTO() });
-    this.hooks.broadcastBinary(await this.worldFrame());
-    this.hooks.broadcast({ type: 'events', events: this.store.listEvents(this.meta.id, { limit: 60 }) });
-    this.hooks.broadcast({ type: 'undoState', ...this.undoState() });
-    this.hooks.broadcast({ type: 'sim', sim: this.status() });
-  }
-
-  private async flushNet(): Promise<void> {
-    if (!this.dirtyNet.size || !this.meta) return;
-    const chunks = [...this.dirtyNet];
-    this.dirtyNet.clear();
-    const per = 32 * 32 * CLIENT_LAYERS.length;
-    const raw = new Uint8Array(chunks.length * per);
-    chunks.forEach((c, k) => raw.set(this.grid.packChunk(c % this.grid.chunksX, Math.floor(c / this.grid.chunksX), CLIENT_LAYERS), k * per));
-    const header: ChunksFrameHeader = { worldId: this.meta.id, chunks, layers: [...CLIENT_LAYERS], compressed: 'deflate-raw' };
-    this.hooks.broadcastBinary(encodeBinary(BIN_CHUNKS, header, await deflateRawAsync(raw, { level: 1 })));
+    return encodePng(w, h, out);
   }
 }

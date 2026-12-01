@@ -1,70 +1,53 @@
 # AI World Simulator
 
-A local-first, persistent world sandbox: procedurally generated planets that keep living on your own PC,
-which you watch and reshape like a god. Civilizations, ecosystems and local-AI rulers are being added in phases
-(see [ROADMAP.md](ROADMAP.md)). **Current release: Phase 1 — the living world foundation.**
+A local-first, persistent sandbox RPG and civilization simulator in a Stardew-style 3/4 top-down view:
+explore a procedurally generated block world, mine, chop, build and craft — on the surface and in cave
+levels below — alone or with friends, while the world keeps living on your PC. Intelligent NPCs,
+civilizations, combat and bosses arrive milestone by milestone (see [ROADMAP.md](ROADMAP.md)).
 
-No cloud account, subscription or paid API is needed. Everything runs on your computer.
+**No AI service, language model, account or internet connection is needed to play.** All intelligence is
+built-in game AI. (Internet is only needed once, to install, and for remote multiplayer.)
+
+**Current release: Milestone 1** — block world, playable character, mining, building, crafting, inventory,
+caves, saving, local multiplayer.
 
 ## Start (Windows)
+1. Double-click **`Start AI World.bat`** (offers to install Node.js if missing; first start installs and builds, ~1 min).
+2. Your browser opens <http://localhost:4170>. Create your character and press **Enter the world**.
 
-1. Double-click **`Start AI World.bat`**.
-   - If Node.js is missing it offers to install it (via `winget`) or opens nodejs.org. Then double-click again.
-   - The first start installs components and builds the interface (about a minute, needs internet once).
-2. Your browser opens the world at <http://localhost:4170>.
-
-The world **keeps running after you close the browser**. Other shortcuts:
-
-| File | What it does |
-|---|---|
-| `Start AI World.bat` | Starts the host if needed and opens the game |
-| `Open Mini Widget.bat` | Opens the compact widget in its own small window (Edge/Chrome app window) |
-| `Open Dashboard.bat` | Opens statistics, performance and history |
-| `Stop AI World.bat` | Saves and stops the host (time freezes until you start it again) |
-
-macOS/Linux: `./start.sh` (same flags: `--widget`, `--dashboard`, `--stop`, `--status`).
-
-## Three views of the same world
-
-- **Game** (`/`) — pan/zoom, god tools, inspector, history feed, minimap, worlds & timelines.
-- **Mini widget** (`/widget`) — live preview, year, population, civilizations, speed, pause, recent events.
-  Click 📌 to pin it **always on top** (Chrome/Edge "Document Picture-in-Picture").
-- **Dashboard** (`/dashboard`) — host health, tick time / memory charts, biomes, resources, searchable history.
-
-All three are live views of one authoritative world on the host; open as many as you like.
+The world keeps running when the browser is closed. `Stop AI World.bat` saves and stops it.
+`Open Mini Widget.bat` / `Open Dashboard.bat` open the other views. macOS/Linux: `./start.sh` (`--widget`, `--dashboard`, `--stop`).
 
 ## Controls
-
-| Action | Mouse / keyboard | Touch |
+| | Keyboard & mouse | Phone / tablet |
 |---|---|---|
-| Pan | drag with 🔍 Inspect, or right/middle-drag with any tool, WASD/arrows | drag (Inspect), two-finger drag |
-| Zoom | mouse wheel, `+`/`-`, `F` = whole world | pinch |
-| Tools | `1`–`8`: inspect, raise, lower, smooth, flatten, paint biome, grow plants, clear plants | toolbar |
-| Brush size | `[` `]` | slider |
-| Undo / redo | Ctrl+Z / Ctrl+Y | buttons |
-| Pause | Space | ⏸ |
+| Move / run | WASD or arrows, hold Shift | joystick (push to the edge to run) |
+| Use tool / place / attack | left click (hold to keep mining) | ⛏ button or tap the map |
+| Ladders, stations | right click or F | ✋ |
+| Eat | R (or right-click with food) | 🍎 |
+| Inventory & crafting | E | 🎒 |
+| Hotbar | 1–0, mouse wheel | tap slot |
+| Zoom / world map | Ctrl+wheel, +/−, M | pinch, 🗺 |
 
-Click a tile with Inspect to see biome, elevation, temperature, rainfall, fertility, vegetation and what lies underground.
+**Adventure / Observer** (top bar) switches between playing your character and flying freely over the world.
+
+## How the world works
+- Surface: biomes from climate (snowfields, taiga, forest, meadows, swamp, savanna, desert, jungle), lakes, rivers, ocean, mountains.
+- Below: **Upper Caverns → Deep Caverns → Magma Depths**. Craft a **ladder** (8 wood) and place it to dig down; ladders also exist naturally near mountains.
+- Tools have tiers: copper → iron → gold. Deeper ores need better pickaxes. Smelt ore into bars at a **furnace**; most tools are made at a **workbench**.
+- Health, stamina (running, swinging) and hunger (eat fruit, berries, mushrooms, cooked food). If you die you respawn and keep your items.
+- Day/night with real light: carry or place torches; crystals, lava and glowcaps glow underground.
+
+## Multiplayer (this release)
+Open more browser tabs/windows on the host computer — each is its own character in the same world.
+LAN and private remote play with permissions arrive in Milestone 7.
 
 ## Worlds, saves and timelines
-
-- Autosave every 60 s (only changed chunks), plus a save on stop. After a crash the supervisor restarts the host and the
-  world resumes from the last autosave.
-- **Worlds** menu (click the world name): create (seed, size up to 2048², shape, water, climate, rivers), load,
-  duplicate, rename, export (`.aiworld`), delete, import saves, or **generate a world from any heightmap image**.
-- **Timeline** (⏳): automatic checkpoint every world year plus manual ones. *Rewind* returns this world to a checkpoint;
-  *Branch* creates an alternate timeline as a separate world.
-
-Everything lives in the `data/` folder next to the app (`worlds.sqlite`, `config.json`, `logs/`, `backups/`,
-`content-packs/`). Back up that folder to back up your worlds. `config.json` is backed up automatically before the host ever rewrites it.
-
-## Privacy & network
-
-The host listens on `127.0.0.1` only (this computer). LAN / private remote play arrives in Phase 6 with authentication;
-local AI model APIs and admin actions are never exposed. AI features will run in **Local Only** mode by default.
+Autosave every 60 s and on stop; crash restarts resume from the last save. **Worlds** menu: create (seed,
+size, cave levels, water, mountains, climate), load, duplicate, rename, export/import (`.aiworld`),
+delete. **Timeline** ⏳: checkpoints, rewind, branch into alternate timelines. Characters are saved per world.
+All data lives in `data/` (back it up to back up everything).
 
 ## For developers
-
-`npm test` (unit + integration), `npm run playtest` (headless browser playtest with screenshots; needs Playwright),
-`npm run bench`, `npm run typecheck`. See [CLAUDE.md](CLAUDE.md), [ARCHITECTURE.md](ARCHITECTURE.md),
-[CONTENT_CREATION_GUIDE.md](CONTENT_CREATION_GUIDE.md).
+`npm test` · `npm run build && npm run playtest` · `npm run bench` · `npm run build:demo` (single-file offline demo).
+See [CLAUDE.md](CLAUDE.md), [ARCHITECTURE.md](ARCHITECTURE.md), [CONTENT_CREATION_GUIDE.md](CONTENT_CREATION_GUIDE.md).

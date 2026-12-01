@@ -1,6 +1,7 @@
-// Automated playtest: starts a throwaway host, opens the game, widget and
-// dashboard in headless Chromium (desktop + phone), runs in-page self-tests,
-// performs terrain edits and writes screenshots + a JSON report to reports/.
+// Automated playtest of the real app: starts a throwaway host, then drives
+// headless Chromium through character creation, movement, building, mining,
+// crafting, caves, a second player, persistence, widget, dashboard and phone.
+// Writes reports/playtest-report.json and reports/screenshots/pt-*.png.
 // Usage: npm run build && npm run playtest
 import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -8,7 +9,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
 
-// Playwright is optional (developer tool). Install with: npm i -D playwright && npx playwright install chromium
 let chromium, devices;
 try {
   ({ chromium, devices } = createRequire(import.meta.url)('playwright'));
@@ -25,17 +25,19 @@ mkdirSync(shots, { recursive: true });
 const report = { startedAt: new Date().toISOString(), checks: {}, errors: [], screenshots: [] };
 const check = (name, pass, detail) => {
   report.checks[name] = { pass: !!pass, detail };
-  console.log(`${pass ? 'PASS' : 'FAIL'} ${name}${detail ? ` — ${detail}` : ''}`);
+  console.log(`${pass ? 'PASS' : 'FAIL'} ${name}${detail ? ` — ${typeof detail === 'string' ? detail : JSON.stringify(detail)}` : ''}`);
+};
+const shot = async (page, name) => {
+  await page.screenshot({ path: `${shots}/pt-${name}.png` });
+  report.screenshots.push(`pt-${name}.png`);
 };
 
 const server = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'server/main.ts'], {
-  env: { ...process.env, AIWORLD_DATA_DIR: dataDir, AIWORLD_PORT: String(PORT) },
-  stdio: ['ignore', 'pipe', 'pipe'],
+  env: { ...process.env, AIWORLD_DATA_DIR: dataDir, AIWORLD_PORT: String(PORT) }, stdio: ['ignore', 'pipe', 'pipe'],
 });
 let serverLog = '';
 server.stdout.on('data', (d) => (serverLog += d));
 server.stderr.on('data', (d) => (serverLog += d));
-
 async function waitFor(fn, ms, label) {
   const end = Date.now() + ms;
   while (Date.now() < end) {
@@ -47,134 +49,180 @@ async function waitFor(fn, ms, label) {
   }
   throw new Error(`Timed out waiting for ${label}`);
 }
+const S = (page) => page.evaluate(() => window.__aiworld.getState());
+
+async function enter(browser, name, opts = {}) {
+  const ctx = await browser.newContext(opts.device ?? { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => report.errors.push(`${name}: ${e.message}`));
+  page.on('console', (m) => m.type() === 'error' && !/favicon/.test(m.text()) && report.errors.push(`${name} console: ${m.text().slice(0, 200)}`));
+  await page.goto(BASE);
+  await page.waitForSelector('#char-start', { timeout: 60000 });
+  await page.fill('#char-name', name);
+  await page.click('#char-start');
+  await page.waitForFunction(() => window.__aiworld?.getState().myId && window.__aiworld.getState().me && window.__aiworld.getState().stats?.chunks > 0, null, { timeout: 60000 });
+  await page.waitForTimeout(1500);
+  return { ctx, page };
+}
 
 let browser;
 try {
-  await waitFor(async () => (await fetch(`${BASE}/api/status`)).ok && (await (await fetch(`${BASE}/api/status`)).json()).world, 60000, 'host');
+  await waitFor(async () => (await (await fetch(`${BASE}/api/status`)).json()).world, 90000, 'host');
   browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 
-  // ---------------------------------------------------------------- desktop game
-  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
-  const page = await ctx.newPage();
-  page.on('pageerror', (e) => report.errors.push(`game: ${e.message}`));
-  page.on('console', (m) => m.type() === 'error' && report.errors.push(`game console: ${m.text()}`));
-  await page.goto(BASE);
-  await page.waitForFunction(() => window.__aiworld?.ready(), null, { timeout: 60000 });
-  await page.waitForTimeout(1500);
+  // ------------------------------------------------------------- player one
+  const { ctx: ctxA, page } = await enter(browser, 'Ada');
   const self = await page.evaluate(() => window.__aiworld.runSelfTests());
   for (const [k, v] of Object.entries(self)) check(`game.${k}`, v.pass, v.detail);
-  await page.screenshot({ path: `${shots}/game-overview.png` });
-  report.screenshots.push('game-overview.png');
+  await shot(page, 'start');
+  let st = await S(page);
+  check('game.starterKit', st.me.inventory.some((s) => s?.item === 'copper_pickaxe') && st.me.inventory.some((s) => s?.item === 'workbench'));
 
-  // Zoom into land near the centre for the pixel-art view.
-  const landTile = await page.evaluate(() => {
-    const { client } = window.__aiworld;
-    const g = client.grid;
+  // walk (keyboard): whichever direction is free
+  const before = st.body;
+  let moved = 0;
+  for (const key of ['d', 's', 'a', 'w']) {
+    await page.keyboard.down(key);
+    await page.waitForTimeout(900);
+    await page.keyboard.up(key);
+    await page.waitForTimeout(400);
+    const b = (await S(page)).body;
+    moved = Math.hypot(b.x - before.x, b.y - before.y);
+    if (moved > 1) break;
+  }
+  check('game.walk', moved > 1, `moved ${moved.toFixed(2)} tiles`);
+  // server agrees with the prediction
+  await page.waitForTimeout(600);
+  const agree = await page.evaluate(() => {
+    const { client, view } = window.__aiworld;
+    const sv = client.players.list.find((p) => p.id === client.state.myId);
+    return Math.hypot(sv.x - view.me.x, sv.y - view.me.y);
+  });
+  check('game.predictionMatchesServer', agree < 0.75, `${agree.toFixed(3)} tiles apart`);
+
+  // place the workbench on a free neighbouring tile, then craft at it, then pick it back up
+  const placed = await page.evaluate(async () => {
+    const { client, view } = window.__aiworld;
+    const w = client.world;
     const reg = client.registry;
-    let best = null;
-    for (let r = 0; r < g.width / 2 && !best; r += 4) {
-      for (let a = 0; a < 16 && !best; a++) {
-        const x = Math.round(g.width / 2 + Math.cos(a) * r);
-        const y = Math.round(g.height / 2 + Math.sin(a) * r);
-        if (!g.inBounds(x, y)) continue;
-        const i = g.idx(x, y);
-        if (!reg.isWater(g.layers.biome[i]) && reg.biomes[g.layers.biome[i]].id !== 'beach') best = { x, y };
+    const me = client.state.me;
+    const bench = me.inventory.findIndex((s) => s?.item === 'workbench');
+    client.act({ type: 'select', slot: bench });
+    await new Promise((r) => setTimeout(r, 300));
+    const px = Math.floor(view.me.x);
+    const py = Math.floor(view.me.y);
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1]]) {
+      const i = w.idx(px + dx, py + dy, view.me.z);
+      if (!w.block[i] && !w.liquid[i]) {
+        client.act({ type: 'use', x: px + dx, y: py + dy });
+        for (let k = 0; k < 30; k++) {
+          await new Promise((r) => setTimeout(r, 100));
+          if (reg.blocks[w.block[i]]?.id === 'workbench') return { x: px + dx, y: py + dy, ok: true };
+        }
+        return { ok: false, x: px + dx, y: py + dy, note: 'no chunk update' };
       }
     }
-    return best;
+    return { ok: false, note: 'no free tile' };
   });
-  check('game.foundLand', !!landTile, JSON.stringify(landTile));
-  await page.evaluate((t) => window.__aiworld.view.centerOnTile(t.x, t.y, 24), landTile);
-  await page.waitForTimeout(1500);
-  const detail = await page.evaluate(() => window.__aiworld.getState().stats);
-  check('game.detailChunksRendered', detail.detailChunks > 0, `${detail.detailChunks} chunks, ${detail.fps} fps`);
-  await page.screenshot({ path: `${shots}/game-detail.png` });
-  report.screenshots.push('game-detail.png');
+  check('game.placeBlock', placed.ok, placed);
+  const crafted = await page.evaluate(async () => {
+    const { client } = window.__aiworld;
+    const count = () => client.state.me.inventory.filter((s) => s?.item === 'ladder').reduce((a, s) => a + s.count, 0);
+    const n0 = count();
+    client.act({ type: 'craft', recipe: 'ladder' });
+    for (let k = 0; k < 30 && count() === n0; k++) await new Promise((r) => setTimeout(r, 100));
+    const pick0 = client.state.me.inventory.some((s) => s?.item === 'wooden_pickaxe');
+    client.act({ type: 'craft', recipe: 'wooden_pickaxe' });
+    for (let k = 0; k < 30 && !client.state.me.inventory.some((s) => s?.item === 'wooden_pickaxe'); k++) await new Promise((r) => setTimeout(r, 100));
+    return { ladders: count() - n0, stationRecipe: !pick0 && client.state.me.inventory.some((s) => s?.item === 'wooden_pickaxe') };
+  });
+  check('game.craftHand', crafted.ladders === 1, crafted);
+  check('game.craftAtStation', crafted.stationRecipe, crafted);
+  await shot(page, 'built');
+  if (placed.ok) {
+    const mined = await page.evaluate(async (t) => {
+      const { client } = window.__aiworld;
+      const w = client.world;
+      const i = w.idx(t.x, t.y, 0);
+      client.act({ type: 'select', slot: 0 });
+      await new Promise((r) => setTimeout(r, 200));
+      for (let k = 0; k < 12 && w.block[i]; k++) {
+        client.act({ type: 'use', x: t.x, y: t.y });
+        await new Promise((r) => setTimeout(r, 450));
+      }
+      await new Promise((r) => setTimeout(r, 400));
+      return { gone: !w.block[i], back: client.state.me.inventory.some((s) => s?.item === 'workbench') };
+    }, placed);
+    check('game.mineBlock', mined.gone && mined.back, mined);
+  }
 
-  // Inspect a tile by clicking the centre.
-  await page.mouse.click(720, 450);
-  await page.waitForSelector('.inspector', { timeout: 5000 });
-  check('game.inspectorOpens', true);
+  // ------------------------------------------------------------- player two
+  const { ctx: ctxB, page: pageB } = await enter(browser, 'Bo');
+  await page.waitForTimeout(800);
+  const both = await page.evaluate(() => window.__aiworld.client.players.list.map((p) => p.name));
+  check('multiplayer.seesOtherPlayer', both.includes('Bo') && both.includes('Ada'), both.join(', '));
+  const presence = await (await fetch(`${BASE}/api/status`)).json();
+  check('multiplayer.hostCountsPlayers', presence.sim.players >= 2, `${presence.sim.players} players`);
+  await shot(pageB, 'second-player');
 
-  // Raise terrain with the tool and verify the server applied it.
-  const before = await page.evaluate((t) => window.__aiworld.client.grid.layers.height[window.__aiworld.client.grid.idx(t.x, t.y)], landTile);
-  await page.keyboard.press('2');
-  await page.mouse.move(720, 450);
-  await page.mouse.down();
-  await page.waitForTimeout(700);
-  await page.mouse.move(760, 470, { steps: 5 });
-  await page.mouse.up();
-  await page.waitForFunction(({ t, before }) => { const g = window.__aiworld.client.grid; return g.layers.height[g.idx(t.x, t.y)] > before; }, { t: landTile, before }, { timeout: 30000 }).catch(() => {});
-  const after = await page.evaluate((t) => window.__aiworld.client.grid.layers.height[window.__aiworld.client.grid.idx(t.x, t.y)], landTile);
-  check('game.raiseTerrain', after > before, `height ${before} → ${after}`);
-  const undoEnabled = await page.isEnabled('button:has-text("Undo")');
-  check('game.undoAvailable', undoEnabled);
-  await page.click('button:has-text("Undo")');
-  const undone = await page
-    .waitForFunction(({ t, before }) => { const g = window.__aiworld.client.grid; const h = g.layers.height[g.idx(t.x, t.y)]; return h === before ? h : false; }, { t: landTile, before }, { timeout: 30000 })
-    .then((h) => h.jsonValue())
-    .catch(() => page.evaluate((t) => window.__aiworld.client.grid.layers.height[window.__aiworld.client.grid.idx(t.x, t.y)], landTile));
-  check('game.undoRestores', undone === before, `height after undo ${undone}`);
+  // ------------------------------------------------------------- caves
+  const down = await page.evaluate(async () => {
+    const { client, view } = window.__aiworld;
+    const w = client.world;
+    const slot = client.state.me.inventory.findIndex((s) => s?.item === 'ladder');
+    client.act({ type: 'select', slot });
+    await new Promise((r) => setTimeout(r, 300));
+    const px = Math.floor(view.me.x);
+    const py = Math.floor(view.me.y);
+    for (const [dx, dy] of [[0, 1], [1, 0], [-1, 0], [0, -1]]) {
+      const i = w.idx(px + dx, py + dy, 0);
+      if (w.block[i] || w.liquid[i]) continue;
+      client.act({ type: 'use', x: px + dx, y: py + dy });
+      await new Promise((r) => setTimeout(r, 600));
+      client.act({ type: 'interact', x: px + dx, y: py + dy });
+      for (let k = 0; k < 30; k++) {
+        await new Promise((r) => setTimeout(r, 100));
+        const me = client.players.list.find((p) => p.id === client.state.myId);
+        if (me?.z === 1) return { z: 1 };
+      }
+    }
+    return { z: 0 };
+  });
+  check('game.ladderToCaves', down.z === 1, down);
+  await page.waitForTimeout(2500);
+  await shot(page, 'cave');
 
-  // Paint a lake of ocean then screenshot the edited land.
-  await page.keyboard.press('6');
-  await page.waitForTimeout(200);
-  await page.screenshot({ path: `${shots}/game-paint-tool.png` });
-  report.screenshots.push('game-paint-tool.png');
+  // ------------------------------------------------------------- persistence
+  const invBefore = (await S(page)).me.inventory.filter(Boolean).length;
+  await page.reload();
+  await page.waitForFunction(() => window.__aiworld?.getState().myId && window.__aiworld.getState().me, null, { timeout: 60000 });
+  await page.waitForTimeout(800);
+  const after = await S(page);
+  const zNow = await page.evaluate(() => window.__aiworld.client.players.list.find((p) => p.id === window.__aiworld.client.state.myId)?.z);
+  check('persistence.characterRestored', after.me.inventory.filter(Boolean).length === invBefore && zNow === 1, { invBefore, invAfter: after.me.inventory.filter(Boolean).length, z: zNow });
 
-  // Speed + pause controls.
-  await page.click('.topbar .speed button:has-text("10×")');
-  await page.waitForTimeout(1500);
-  const sim = await page.evaluate(() => window.__aiworld.getState().sim);
-  check('game.speedChange', sim.speed === 10 && !sim.paused, `speed ${sim.speed}`);
-
-  // World manager opens.
-  await page.click('.world-name');
-  await page.waitForSelector('.world-card', { timeout: 5000 });
-  await page.screenshot({ path: `${shots}/game-worlds.png` });
-  report.screenshots.push('game-worlds.png');
-  check('game.worldManager', true);
-  await page.keyboard.press('Escape');
-
-  // ------------------------------------------------------------------ widget
-  const wctx = await browser.newContext({ viewport: { width: 360, height: 560 }, deviceScaleFactor: 1 });
+  // ------------------------------------------------------------- views
+  const wctx = await browser.newContext({ viewport: { width: 360, height: 560 } });
   const wpage = await wctx.newPage();
   wpage.on('pageerror', (e) => report.errors.push(`widget: ${e.message}`));
   await wpage.goto(`${BASE}/widget`);
-  await wpage.waitForFunction(() => window.__aiworld?.ready(), null, { timeout: 30000 });
-  await wpage.waitForTimeout(1200);
-  await wpage.screenshot({ path: `${shots}/widget.png` });
-  report.screenshots.push('widget.png');
-  check('widget.loads', true);
-
-  // --------------------------------------------------------------- dashboard
-  const dctx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, deviceScaleFactor: 1 });
+  await wpage.waitForTimeout(3000);
+  await shot(wpage, 'widget');
+  check('widget.loads', await wpage.locator('.minimap').count() > 0);
+  const dctx = await browser.newContext({ viewport: { width: 1400, height: 1000 } });
   const dpage = await dctx.newPage();
   dpage.on('pageerror', (e) => report.errors.push(`dashboard: ${e.message}`));
   await dpage.goto(`${BASE}/dashboard`);
-  await dpage.waitForFunction(() => window.__aiworld?.ready(), null, { timeout: 30000 });
-  await dpage.waitForTimeout(4500);
-  await dpage.screenshot({ path: `${shots}/dashboard.png`, fullPage: true });
-  report.screenshots.push('dashboard.png');
-  check('dashboard.biomeBars', (await dpage.locator('.bars li').count()) > 5);
-
-  // --------------------------------------------------------------- phone
-  const mctx = await browser.newContext({ ...devices['Pixel 7'] });
-  const mpage = await mctx.newPage();
-  mpage.on('pageerror', (e) => report.errors.push(`mobile: ${e.message}`));
-  await mpage.goto(BASE);
-  await mpage.waitForFunction(() => window.__aiworld?.ready(), null, { timeout: 30000 });
-  await mpage.waitForTimeout(1500);
-  await mpage.screenshot({ path: `${shots}/mobile-game.png` });
-  report.screenshots.push('mobile-game.png');
-  const overflow = await mpage.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
-  check('mobile.noHorizontalOverflow', !overflow);
-
-  // Presence: four views connected.
-  const status = await (await fetch(`${BASE}/api/status`)).json();
-  check('host.multipleClients', status.clients.length >= 4, `${status.clients.length} clients`);
-  check('host.ticking', status.sim.tick > 0, `tick ${status.sim.tick}, ${status.sim.tps} tps`);
+  await dpage.waitForTimeout(5000);
+  await dpage.screenshot({ path: `${shots}/pt-dashboard.png`, fullPage: true });
+  check('dashboard.levels', (await dpage.locator('.level-stats').count()) >= 1);
+  const { page: mpage } = await enter(browser, 'Phone', { device: devices['Pixel 7'] });
+  await shot(mpage, 'mobile');
+  check('mobile.noHorizontalOverflow', !(await mpage.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)));
+  check('mobile.touchControls', (await mpage.locator('.joystick').count()) === 1);
   check('noPageErrors', report.errors.length === 0, report.errors.slice(0, 5).join(' | '));
+  await ctxA.close();
+  await ctxB.close();
 } catch (e) {
   check('playtest.completed', false, String(e?.stack ?? e));
 } finally {

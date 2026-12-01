@@ -2,65 +2,59 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ContentRegistry } from '../shared/content/registry.ts';
 import { ContentPackSchema } from '../shared/content/schemas.ts';
-import { generateWorld } from '../shared/worldgen.ts';
-import { SEA_LEVEL, WORLD_SHAPES, defaultGenParams } from '../shared/world.ts';
 import { readFileSync } from 'node:fs';
 import { gen, registry } from './helpers.ts';
 
-test('same seed produces an identical world', () => {
-  assert.equal(gen({ seed: 'alpha' }).grid.checksum(), gen({ seed: 'alpha' }).grid.checksum());
+test('same seed → identical world; different seed → different', () => {
+  assert.equal(gen({ seed: 'a' }).world.checksum(), gen({ seed: 'a' }).world.checksum());
+  assert.notEqual(gen({ seed: 'a' }).world.checksum(), gen({ seed: 'b' }).world.checksum());
 });
 
-test('different seeds produce different worlds', () => {
-  assert.notEqual(gen({ seed: 'alpha' }).grid.checksum(), gen({ seed: 'beta' }).grid.checksum());
-});
-
-test('every shape generates land and water near the requested ratio', () => {
-  for (const shape of WORLD_SHAPES) {
-    const { grid, report } = gen({ shape, waterRatio: 0.55, width: 256, height: 256 });
-    assert.ok(report.landFraction > 0.25 && report.landFraction < 0.65, `${shape}: land ${report.landFraction}`);
-    let below = 0;
-    for (let i = 0; i < grid.size; i++) if (grid.layers.height[i]! < SEA_LEVEL) below++;
-    assert.ok(Math.abs(below / grid.size - 0.55) < 0.05, `${shape}: submerged ${below / grid.size}`);
+test('surface has land, water, mountains, biomes and features; caves have rock, open space and ores', () => {
+  const { world, report } = gen({ seed: 'layers', width: 256, height: 256 });
+  assert.equal(world.levels, 1 + registry.worldgen.caves.length);
+  assert.ok(report.landFraction > 0.5 && report.landFraction < 0.95, `land ${report.landFraction}`);
+  const LS = world.levelSize;
+  const biomes = new Set<number>();
+  let water = 0;
+  let mountain = 0;
+  const mr = registry.blockIdx('mountain_rock')!;
+  for (let i = 0; i < LS; i++) {
+    if (world.liquid[i]) water++;
+    if (world.block[i] === mr) mountain++;
+    if (world.biome[i] !== 255) biomes.add(world.biome[i]!);
   }
-});
-
-test('medium worlds contain rivers, varied biomes and resources', () => {
-  const { grid, report } = gen({ seed: 'rivers', width: 512, height: 512 });
-  assert.ok(report.rivers > 3, `rivers ${report.rivers}`);
-  const biomes = new Set(grid.layers.biome);
-  assert.ok(biomes.size >= 12, `only ${biomes.size} biomes`);
-  for (const id of ['ocean', 'river', 'beach', 'forest', 'mountain']) assert.ok(biomes.has(registry.biomeIdx(id)!), `missing ${id}`);
-  const resources = new Set(grid.layers.resource);
-  assert.ok(resources.size >= 6, `only ${resources.size - 1} resource types`);
-});
-
-test('water tiles never carry vegetation or resources', () => {
-  const { grid } = gen({ seed: 'wet' });
-  for (let i = 0; i < grid.size; i++) {
-    if (!registry.isWater(grid.layers.biome[i]!)) continue;
-    assert.equal(grid.layers.vegetation[i], 0);
-    assert.equal(grid.layers.resource[i], 0);
+  assert.ok(water > LS * 0.08, 'some water');
+  assert.ok(mountain > LS * 0.03, 'some mountains');
+  assert.ok(biomes.size >= 4, `biomes ${biomes.size}`);
+  assert.ok(report.features > 500);
+  for (let z = 1; z < world.levels; z++) {
+    let open = 0;
+    const ores = new Set<number>();
+    for (let i = z * LS; i < (z + 1) * LS; i++) {
+      const b = world.block[i]!;
+      if (!b) open++;
+      else if (registry.blocks[b]!.style === 'ore' || registry.blocks[b]!.style === 'crystal') ores.add(b);
+    }
+    assert.ok(open > LS * 0.2 && open < LS * 0.85, `level ${z} open ${open / LS}`);
+    assert.ok(ores.size >= 2, `level ${z} ores ${ores.size}`);
   }
+  assert.ok(report.stairs >= world.levels - 1, 'levels are connected by stairs');
 });
 
-test('imported heightmaps shape the terrain', () => {
-  const size = 128;
-  const hm = new Uint8Array(size * size);
-  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) hm[y * size + x] = x < size / 2 ? 30 : 220;
-  const { grid } = generateWorld(defaultGenParams({ seed: 'hm', width: size, height: size, waterRatio: 0.5 }), registry, { heightmap: hm });
-  assert.ok(grid.layers.height[grid.idx(10, 64)]! < SEA_LEVEL, 'dark side should be sea');
-  assert.ok(grid.layers.height[grid.idx(120, 64)]! >= SEA_LEVEL, 'bright side should be land');
+test('spawn is on dry, clear land', () => {
+  const { world, report } = gen({ seed: 'spawn' });
+  const i = world.idx(Math.floor(report.spawn.x), Math.floor(report.spawn.y), 0);
+  assert.equal(world.liquid[i], 0);
+  assert.equal(registry.solid[world.block[i]!], 0);
 });
 
-test('content packs are validated and later packs override earlier ones', () => {
+test('content packs are validated and cross-references checked', () => {
   const core = JSON.parse(readFileSync('content/packs/core/pack.json', 'utf8'));
-  assert.throws(() => ContentPackSchema.parse({ ...core, biomes: [{ id: 'Bad Id', name: 'x' }] }));
-  assert.throws(() => ContentPackSchema.parse({ ...core, biomes: [{ ...core.biomes[0], color: 'blue' }] }));
-  const override = { schemaVersion: 1, id: 'mod', name: 'Mod', version: '1.0.0', biomes: [{ ...core.biomes.find((b: { id: string }) => b.id === 'plains'), color: '#ff00ff' }] };
-  const reg = ContentRegistry.fromPacks([core, override]);
-  assert.equal(reg.biomes[reg.biomeIdx('plains')!]!.color, '#ff00ff');
-  assert.equal(reg.biomes.length, registry.biomes.length);
-  // Registry survives the round trip to clients.
-  assert.deepEqual(ContentRegistry.fromDTO(reg.toDTO()).gen, reg.gen);
+  assert.throws(() => ContentPackSchema.parse({ ...core, blocks: [{ id: 'Bad Id' }] }));
+  assert.throws(() => ContentRegistry.fromPacks([{ ...core, recipes: [{ id: 'x_recipe', output: { item: 'nope' }, inputs: [{ item: 'wood', count: 1 }] }] }]), /unknown item "nope"/);
+  const mod = { schemaVersion: 2, id: 'mod', name: 'Mod', version: '1.0.0', blocks: [{ ...core.blocks.find((b: { id: string }) => b.id === 'rock'), durability: 999 }] };
+  const reg = ContentRegistry.fromPacks([core, mod]);
+  assert.equal(reg.blocks[reg.blockIdx('rock')!]!.durability, 999);
+  assert.deepEqual(ContentRegistry.fromDTO(reg.toDTO()).blocks.length, reg.blocks.length);
 });

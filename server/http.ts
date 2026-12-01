@@ -4,7 +4,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { extname, join, normalize, sep } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { z } from 'zod';
-import { WORLD_SHAPES, WORLD_SIZES } from '../shared/world.ts';
+import { WORLD_PRESETS } from '../shared/game/world.ts';
 import { APP_VERSION, type Paths } from './config.ts';
 import { makeWorldId, type WorldHost } from './host.ts';
 import { isLoopback, type NetHub } from './net.ts';
@@ -56,20 +56,13 @@ function sendJson(res: ServerResponse, status: number, body: unknown): void {
 const CreateWorldSchema = z.object({
   name: z.string().min(1).max(60),
   seed: z.string().max(64).optional(),
-  size: z.enum(Object.keys(WORLD_SIZES) as [string, ...string[]]).default('medium'),
-  shape: z.enum(WORLD_SHAPES).default('continents'),
-  waterRatio: z.number().min(0.2).max(0.85).default(0.55),
+  size: z.enum(Object.keys(WORLD_PRESETS) as [string, ...string[]]).default('small'),
+  caveLevels: z.number().int().min(0).max(8).default(3),
+  waterLevel: z.number().min(0.05).max(0.6).default(0.2),
+  mountains: z.number().min(0).max(0.4).default(0.12),
   temperatureOffset: z.number().min(-0.3).max(0.3).default(0),
-  rainfallOffset: z.number().min(-0.3).max(0.3).default(0),
-  riverDensity: z.number().min(0).max(4).default(1),
+  moistureOffset: z.number().min(-0.3).max(0.3).default(0),
   daysPerSeason: z.number().int().min(1).max(90).default(10),
-});
-
-const HeightmapSchema = CreateWorldSchema.extend({
-  width: z.number().int().refine((n) => [128, 256, 512, 1024, 2048].includes(n)),
-  height: z.number().int().refine((n) => [128, 256, 512, 1024, 2048].includes(n)),
-  /** base64 grayscale bytes, width*height */
-  data: z.string(),
 });
 
 export function createHandler(host: WorldHost, net: NetHub, paths: Paths, shutdown: (reason: string) => void) {
@@ -109,21 +102,10 @@ export function createHandler(host: WorldHost, net: NetHub, paths: Paths, shutdo
       case 'POST /worlds': {
         adminOnly();
         const b = await readJson(req, CreateWorldSchema);
-        const [width, height] = WORLD_SIZES[b.size]!;
+        const size = WORLD_PRESETS[b.size]!;
         const meta = await host.createWorld({
           name: b.name, daysPerSeason: b.daysPerSeason,
-          params: { seed: b.seed || undefined, width, height, shape: b.shape, waterRatio: b.waterRatio, temperatureOffset: b.temperatureOffset, rainfallOffset: b.rainfallOffset, riverDensity: b.riverDensity },
-        });
-        return sendJson(res, 201, { world: meta });
-      }
-      case 'POST /worlds/import-heightmap': {
-        adminOnly();
-        const b = await readJson(req, HeightmapSchema, 16 << 20);
-        const bytes = new Uint8Array(Buffer.from(b.data, 'base64'));
-        if (bytes.length !== b.width * b.height) throw new HttpError(400, 'Heightmap data does not match its size');
-        const meta = await host.createWorld({
-          name: b.name, daysPerSeason: b.daysPerSeason, heightmap: bytes,
-          params: { seed: b.seed || undefined, width: b.width, height: b.height, shape: b.shape, waterRatio: b.waterRatio, temperatureOffset: b.temperatureOffset, rainfallOffset: b.rainfallOffset, riverDensity: b.riverDensity },
+          params: { seed: b.seed || undefined, width: size, height: size, caveLevels: b.caveLevels, waterLevel: b.waterLevel, mountains: b.mountains, temperatureOffset: b.temperatureOffset, moistureOffset: b.moistureOffset },
         });
         return sendJson(res, 201, { world: meta });
       }
@@ -219,28 +201,38 @@ export function createHandler(host: WorldHost, net: NetHub, paths: Paths, shutdo
           }),
         });
       }
-      case 'GET /stats/biomes': {
-        if (!host.hasWorld()) return sendJson(res, 200, { biomes: [] });
-        const counts = new Uint32Array(host.reg.biomes.length);
-        const resCounts = new Uint32Array(host.reg.resources.length + 1);
-        const g = host.grid;
-        for (let i = 0; i < g.size; i++) {
-          counts[g.layers.biome[i]!]!++;
-          resCounts[g.layers.resource[i]!]!++;
+      case 'GET /stats/world': {
+        if (!host.hasWorld()) return sendJson(res, 200, { biomes: [], levels: [] });
+        const w = host.world;
+        const LS = w.levelSize;
+        const bc = new Uint32Array(host.reg.biomes.length + 1);
+        for (let i = 0; i < LS; i++) bc[w.biome[i] === 255 ? host.reg.biomes.length : w.biome[i]!]!++;
+        const levels = [];
+        for (let z = 0; z < w.levels; z++) {
+          const counts = new Map<number, number>();
+          let open = 0;
+          for (let i = z * LS; i < (z + 1) * LS; i++) {
+            const bl = w.block[i]!;
+            if (!bl) open++;
+            else counts.set(bl, (counts.get(bl) ?? 0) + 1);
+          }
+          levels.push({
+            z, name: z === 0 ? 'Surface' : (host.reg.worldgen.caves[z - 1]?.name ?? `Level ${z}`), open: open / LS,
+            blocks: [...counts].sort((a, c) => c[1] - a[1]).slice(0, 10).map(([bl, n]) => ({ id: host.reg.blocks[bl]!.id, name: host.reg.blocks[bl]!.name, color: host.reg.blocks[bl]!.accent ?? host.reg.blocks[bl]!.color, tiles: n })),
+          });
         }
         return sendJson(res, 200, {
-          total: g.size,
-          biomes: host.reg.biomes.map((b, k) => ({ id: b.id, name: b.name, color: b.color, kind: b.kind, tiles: counts[k] })),
-          resources: host.reg.resources.map((r, k) => ({ id: r.id, name: r.name, color: r.color, tiles: resCounts[k + 1] })),
+          total: LS,
+          biomes: [...host.reg.biomes.map((bi, k) => ({ id: bi.id, name: bi.name, color: host.reg.floors[host.reg.floorIdx(bi.floor)!]!.color, tiles: bc[k] })), { id: 'water', name: 'Water & mountains', color: '#2f7fc8', tiles: bc[host.reg.biomes.length] }],
+          levels,
+          players: host.store.listPlayers(host.meta.id).map((pl) => ({ ...pl, online: [...host.game.players.values()].some((q) => q.key === pl.key) })),
         });
       }
-      case 'GET /stats/fauna': {
-        if (!host.hasWorld()) return sendJson(res, 200, { species: [] });
-        const pops = host.animals.populations();
-        return sendJson(res, 200, {
-          total: host.animals.count,
-          species: host.reg.species.map((s) => ({ id: s.id, name: s.name, diet: s.diet, count: pops[s.id] ?? 0 })),
-        });
+      case 'GET /map': {
+        if (!host.hasWorld()) throw new HttpError(404, 'No world');
+        const zl = Math.max(0, Math.min(host.world.levels - 1, Number(url.searchParams.get('z') ?? 0) | 0));
+        res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-cache' });
+        return void res.end(host.mapPng(zl));
       }
       case 'POST /admin/shutdown':
         adminOnly();

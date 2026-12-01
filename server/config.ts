@@ -20,8 +20,9 @@ export const ConfigSchema = z.object({
   /** Event types that automatically pause the simulation when they occur. */
   pauseOnEvents: z.array(z.string()).default([]),
   defaultWorld: z
-    .object({ size: z.enum(['tiny', 'small', 'medium', 'large', 'huge']).default('medium'), shape: z.string().default('continents') })
-    .default({ size: 'medium', shape: 'continents' }),
+    .object({ size: z.enum(['tiny', 'small', 'medium', 'large']).catch('small').default('small') })
+    .passthrough()
+    .default({ size: 'small' }),
 });
 export type HostConfig = z.infer<typeof ConfigSchema>;
 

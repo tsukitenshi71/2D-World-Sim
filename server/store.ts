@@ -3,16 +3,17 @@
 // is nothing native to compile on Windows.
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
-import { LAYERS, WorldGrid } from '../shared/world.ts';
+import { CHUNK_BYTES, TileWorld } from '../shared/game/world.ts';
 import type { EventSeverity, WorldEvent, WorldMeta } from '../shared/protocol.ts';
 
-export const STORE_SCHEMA_VERSION = 2;
+export const STORE_SCHEMA_VERSION = 3;
 export const SAVE_FORMAT = 'ai-world-save';
-export const SAVE_FORMAT_VERSION = 1;
+export const SAVE_FORMAT_VERSION = 2;
 
 export interface Palette {
-  biomes: string[];
-  resources: string[];
+  floors: string[];
+  blocks: string[];
+  liquids: string[];
 }
 
 export interface SimState {
@@ -22,7 +23,7 @@ export interface SimState {
 
 export interface StoredWorld {
   meta: WorldMeta;
-  grid: WorldGrid;
+  world: TileWorld;
   palette: Palette;
   sim: SimState;
 }
@@ -57,8 +58,9 @@ export interface SaveFile {
   meta: WorldMeta;
   palette: Palette;
   sim: SimState;
-  layers: string[];
-  chunks: { cx: number; cy: number; data: string }[];
+  chunkBytes: number;
+  chunks: { id: number; data: string }[];
+  players?: { key: string; data: string }[];
   /** deflated AnimalSystem snapshot, base64 (optional for older saves) */
   entities?: string;
   events: Omit<WorldEvent, 'id' | 'worldId'>[];
@@ -116,8 +118,36 @@ export class WorldStore {
         CREATE TABLE IF NOT EXISTS snapshot_entities (
           snapshot_id INTEGER PRIMARY KEY REFERENCES snapshots(id) ON DELETE CASCADE, data BLOB NOT NULL);
       `);
+      this.setSetting('schema_version', '2');
+    }
+    if (Number(this.getSetting('schema_version') ?? 0) < 3) {
+      // v3: layered block worlds. Chunk rows use cx = global chunk id, cy = 0.
+      this.db.exec(`
+        CREATE TABLE IF NOT EXISTS world_players (
+          world_id TEXT NOT NULL REFERENCES worlds(id) ON DELETE CASCADE, key TEXT NOT NULL,
+          name TEXT NOT NULL, data TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY (world_id, key));
+      `);
+      // Worlds from the old top-down prototype cannot be played by the new engine; keep them hidden but intact.
+      this.db.exec(`UPDATE worlds SET meta = json_set(meta, '$.legacy', json('true')) WHERE json_extract(meta, '$.kind') IS NULL`);
       this.setSetting('schema_version', String(STORE_SCHEMA_VERSION));
     }
+  }
+
+  // ---------------------------------------------------------------- players
+  savePlayer(worldId: string, key: string, name: string, data: unknown): void {
+    this.db
+      .prepare('INSERT INTO world_players(world_id, key, name, data, updated_at) VALUES(?,?,?,?,?) ON CONFLICT(world_id, key) DO UPDATE SET name = excluded.name, data = excluded.data, updated_at = excluded.updated_at')
+      .run(worldId, key, name, JSON.stringify(data), now());
+  }
+
+  loadPlayer(worldId: string, key: string): unknown | null {
+    const row = this.db.prepare('SELECT data FROM world_players WHERE world_id = ? AND key = ?').get(worldId, key) as { data: string } | undefined;
+    return row ? JSON.parse(row.data) : null;
+  }
+
+  listPlayers(worldId: string): { key: string; name: string; updatedAt: string }[] {
+    return (this.db.prepare('SELECT key, name, updated_at FROM world_players WHERE world_id = ? ORDER BY updated_at DESC').all(worldId) as unknown as { key: string; name: string; updated_at: string }[])
+      .map((r) => ({ key: r.key, name: r.name, updatedAt: r.updated_at }));
   }
 
   // --------------------------------------------------------------- entities
@@ -159,7 +189,7 @@ export class WorldStore {
   }
 
   // --------------------------------------------------------------- worlds
-  createWorld(meta: WorldMeta, grid: WorldGrid, palette: Palette, sim: SimState): void {
+  createWorld(meta: WorldMeta, grid: TileWorld, palette: Palette, sim: SimState): void {
     this.tx(() => {
       this.db
         .prepare('INSERT INTO worlds(id, name, meta, palette, sim, tick, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?)')
@@ -168,29 +198,23 @@ export class WorldStore {
     });
   }
 
-  private writeChunks(worldId: string, grid: WorldGrid, chunkIds: Iterable<number> | null): number {
+  private writeChunks(worldId: string, world: TileWorld, chunkIds: Iterable<number> | null): number {
     const stmt = this.db.prepare(
-      'INSERT INTO chunks(world_id, cx, cy, data) VALUES(?,?,?,?) ON CONFLICT(world_id, cx, cy) DO UPDATE SET data = excluded.data',
+      'INSERT INTO chunks(world_id, cx, cy, data) VALUES(?,?,0,?) ON CONFLICT(world_id, cx, cy) DO UPDATE SET data = excluded.data',
     );
+    const total = world.totalChunks;
     let n = 0;
-    const write = (cx: number, cy: number) => {
-      stmt.run(worldId, cx, cy, deflateRawSync(grid.packChunk(cx, cy)));
+    const ids = chunkIds === null ? Array.from({ length: total }, (_, k) => k) : chunkIds;
+    for (const c of ids) {
+      if (!Number.isInteger(c) || c < 0 || c >= total) throw new Error(`Invalid chunk id ${c}`);
+      stmt.run(worldId, c, deflateRawSync(world.packChunk(c)));
       n++;
-    };
-    if (chunkIds === null) {
-      for (let cy = 0; cy < grid.chunksY; cy++) for (let cx = 0; cx < grid.chunksX; cx++) write(cx, cy);
-    } else {
-      const total = grid.chunksX * grid.chunksY;
-      for (const c of chunkIds) {
-        if (!Number.isInteger(c) || c < 0 || c >= total) throw new Error(`Invalid chunk id ${c}`);
-        write(c % grid.chunksX, Math.floor(c / grid.chunksX));
-      }
     }
     return n;
   }
 
   /** Persist world metadata and the given dirty chunks (or all when null) atomically. */
-  saveWorld(meta: WorldMeta, grid: WorldGrid, palette: Palette, sim: SimState, dirty: Iterable<number> | null): number {
+  saveWorld(meta: WorldMeta, grid: TileWorld, palette: Palette, sim: SimState, dirty: Iterable<number> | null): number {
     return this.tx(() => {
       meta.updatedAt = now();
       this.db
@@ -217,21 +241,24 @@ export class WorldStore {
     const rows = this.db
       .prepare('SELECT w.meta, w.sim, w.tick, (SELECT COUNT(*) FROM snapshots s WHERE s.world_id = w.id) AS snaps FROM worlds w ORDER BY w.updated_at DESC')
       .all() as unknown as { meta: string; sim: string; tick: number; snaps: number }[];
-    return rows.map((r) => ({ ...(JSON.parse(r.meta) as WorldMeta), tick: r.tick, sim: JSON.parse(r.sim), snapshotCount: r.snaps }));
+    return rows
+      .map((r) => ({ ...(JSON.parse(r.meta) as WorldMeta & { legacy?: boolean }), tick: r.tick, sim: JSON.parse(r.sim), snapshotCount: r.snaps }))
+      .filter((w) => !w.legacy && w.kind === 'layered');
   }
 
   loadWorld(id: string): StoredWorld {
     const row = this.db.prepare('SELECT * FROM worlds WHERE id = ?').get(id) as WorldRow | undefined;
     if (!row) throw new Error(`World ${id} not found`);
-    const meta = JSON.parse(row.meta) as WorldMeta;
+    const meta = JSON.parse(row.meta) as WorldMeta & { legacy?: boolean };
+    if (meta.legacy || meta.kind !== 'layered') throw new Error(`World ${id} was made by an older version of the game and cannot be loaded`);
     meta.tick = row.tick;
-    const grid = new WorldGrid(meta.width, meta.height);
-    const chunks = this.db.prepare('SELECT cx, cy, data FROM chunks WHERE world_id = ?').all(id) as unknown as {
-      cx: number; cy: number; data: Uint8Array;
-    }[];
-    if (chunks.length !== grid.chunksX * grid.chunksY) throw new Error(`World ${id} is missing chunks (${chunks.length})`);
-    for (const c of chunks) grid.unpackChunk(c.cx, c.cy, inflateRawSync(c.data));
-    return { meta, grid, palette: JSON.parse(row.palette), sim: JSON.parse(row.sim) };
+    const world = new TileWorld(meta.width, meta.height, meta.levels);
+    const chunks = this.db.prepare('SELECT cx, data FROM chunks WHERE world_id = ?').all(id) as unknown as { cx: number; data: Uint8Array }[];
+    if (chunks.length !== world.totalChunks) throw new Error(`World ${id} is missing chunks (${chunks.length}/${world.totalChunks})`);
+    for (const c of chunks) world.unpackChunk(c.cx, new Uint8Array(inflateRawSync(c.data)));
+    const biome = this.getSetting(`biome:${id}`);
+    if (biome) world.biome.set(new Uint8Array(inflateRawSync(Buffer.from(biome, 'base64'))));
+    return { meta, world, palette: JSON.parse(row.palette), sim: JSON.parse(row.sim) };
   }
 
   renameWorld(id: string, name: string): void {
@@ -257,6 +284,9 @@ export class WorldStore {
         .run(newId, name, JSON.stringify(meta), row.palette, JSON.stringify(sim), row.tick, row.thumbnail, meta.createdAt, meta.updatedAt);
       this.db.prepare('INSERT INTO chunks(world_id, cx, cy, data) SELECT ?, cx, cy, data FROM chunks WHERE world_id = ?').run(newId, srcId);
       this.db.prepare('INSERT INTO world_entities(world_id, data) SELECT ?, data FROM world_entities WHERE world_id = ?').run(newId, srcId);
+      this.db.prepare('INSERT INTO world_players(world_id, key, name, data, updated_at) SELECT ?, key, name, data, updated_at FROM world_players WHERE world_id = ?').run(newId, srcId);
+      const bio = this.getSetting(`biome:${srcId}`);
+      if (bio) this.setSetting(`biome:${newId}`, bio);
       this.db
         .prepare('INSERT INTO events(world_id, tick, type, severity, message, data, created_at) SELECT ?, tick, type, severity, message, data, created_at FROM events WHERE world_id = ? ORDER BY id')
         .run(newId, srcId);
@@ -335,6 +365,8 @@ export class WorldStore {
         .run(newId, name, JSON.stringify(meta), snap.palette, JSON.stringify({ speed: 1, paused: true }), snap.tick, meta.createdAt, meta.updatedAt);
       this.db.prepare('INSERT INTO chunks(world_id, cx, cy, data) SELECT ?, cx, cy, data FROM snapshot_chunks WHERE snapshot_id = ?').run(newId, snapshotId);
       this.db.prepare('INSERT INTO world_entities(world_id, data) SELECT ?, data FROM snapshot_entities WHERE snapshot_id = ?').run(newId, snapshotId);
+      const bio = this.getSetting(`biome:${snap.world_id}`);
+      if (bio) this.setSetting(`biome:${newId}`, bio);
       this.db
         .prepare('INSERT INTO events(world_id, tick, type, severity, message, data, created_at) SELECT ?, tick, type, severity, message, data, created_at FROM events WHERE world_id = ? AND tick <= ? ORDER BY id')
         .run(newId, snap.world_id, snap.tick);
@@ -379,42 +411,41 @@ export class WorldStore {
   }
 
   // ------------------------------------------------------- import / export
+  saveBiomes(worldId: string, biome: Uint8Array): void {
+    this.setSetting(`biome:${worldId}`, Buffer.from(deflateRawSync(biome)).toString('base64'));
+  }
+
   exportWorld(id: string): SaveFile {
     const row = this.db.prepare('SELECT * FROM worlds WHERE id = ?').get(id) as WorldRow | undefined;
     if (!row) throw new Error('World not found');
-    const chunks = this.db.prepare('SELECT cx, cy, data FROM chunks WHERE world_id = ? ORDER BY cy, cx').all(id) as unknown as {
-      cx: number; cy: number; data: Uint8Array;
-    }[];
+    const chunks = this.db.prepare('SELECT cx, data FROM chunks WHERE world_id = ? ORDER BY cx').all(id) as unknown as { cx: number; data: Uint8Array }[];
     const events = this.listEvents(id, { limit: 500 }).reverse().map(({ id: _i, worldId: _w, ...e }) => e);
+    const players = (this.db.prepare('SELECT key, data FROM world_players WHERE world_id = ?').all(id) as unknown as { key: string; data: string }[]);
     return {
-      format: SAVE_FORMAT,
-      formatVersion: SAVE_FORMAT_VERSION,
-      exportedAt: now(),
-      meta: { ...JSON.parse(row.meta), tick: row.tick },
-      palette: JSON.parse(row.palette),
-      sim: JSON.parse(row.sim),
-      layers: [...LAYERS],
-      chunks: chunks.map((c) => ({ cx: c.cx, cy: c.cy, data: Buffer.from(c.data).toString('base64') })),
-      entities: (() => {
-        const e = this.loadEntities(id);
-        return e ? Buffer.from(deflateRawSync(e)).toString('base64') : undefined;
-      })(),
-      events,
-    };
+      format: SAVE_FORMAT, formatVersion: SAVE_FORMAT_VERSION, exportedAt: now(),
+      meta: { ...JSON.parse(row.meta), tick: row.tick }, palette: JSON.parse(row.palette), sim: JSON.parse(row.sim),
+      chunkBytes: CHUNK_BYTES,
+      chunks: chunks.map((c) => ({ id: c.cx, data: Buffer.from(c.data).toString('base64') })),
+      players, biome: this.getSetting(`biome:${id}`) ?? undefined, events,
+    } as SaveFile;
   }
 
-  importWorld(save: SaveFile, newId: string): WorldMeta {
+  importWorld(save: SaveFile & { biome?: string }, newId: string): WorldMeta {
     if (save.format !== SAVE_FORMAT) throw new Error('Not an AI World save file');
-    if (save.formatVersion > SAVE_FORMAT_VERSION) throw new Error('Save was made by a newer version of AI World Simulator');
-    if (save.layers.join() !== LAYERS.join()) throw new Error('Save uses an unsupported tile layout');
-    const { width, height } = save.meta;
-    const grid = new WorldGrid(width, height);
-    if (save.chunks.length !== grid.chunksX * grid.chunksY) throw new Error('Save is missing chunks');
-    for (const c of save.chunks) grid.unpackChunk(c.cx, c.cy, inflateRawSync(Buffer.from(c.data, 'base64')));
-    const meta: WorldMeta = { ...save.meta, id: newId, createdAt: now(), updatedAt: now(), origin: 'imported-save', parentWorldId: null, parentSnapshotId: null };
-    this.createWorld(meta, grid, save.palette, { ...save.sim, paused: true });
-    if (save.entities) this.saveEntities(newId, new Uint8Array(inflateRawSync(Buffer.from(save.entities, 'base64'))));
+    if (save.formatVersion !== SAVE_FORMAT_VERSION) throw new Error(save.formatVersion > SAVE_FORMAT_VERSION ? 'Save was made by a newer version of AI World Simulator' : 'Save was made by an older version of the game and cannot be imported');
+    if (save.chunkBytes !== CHUNK_BYTES) throw new Error('Save uses an unsupported tile layout');
+    const m = save.meta;
+    const world = new TileWorld(m.width, m.height, m.levels);
+    if (save.chunks.length !== world.totalChunks) throw new Error('Save is missing chunks');
+    for (const c of save.chunks) world.unpackChunk(c.id, new Uint8Array(inflateRawSync(Buffer.from(c.data, 'base64'))));
+    const meta: WorldMeta = { ...m, id: newId, createdAt: now(), updatedAt: now(), origin: 'imported-save', parentWorldId: null, parentSnapshotId: null };
+    this.createWorld(meta, world, save.palette, { ...save.sim, paused: true });
+    if (save.biome) this.setSetting(`biome:${newId}`, save.biome);
     this.tx(() => {
+      for (const pl of save.players ?? []) {
+        const d = JSON.parse(pl.data);
+        this.db.prepare('INSERT INTO world_players(world_id, key, name, data, updated_at) VALUES(?,?,?,?,?)').run(newId, pl.key, d.name ?? 'Player', pl.data, now());
+      }
       for (const e of save.events ?? []) {
         this.db
           .prepare('INSERT INTO events(world_id, tick, type, severity, message, data, created_at) VALUES(?,?,?,?,?,?,?)')

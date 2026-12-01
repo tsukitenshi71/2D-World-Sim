@@ -1,62 +1,52 @@
-// Offline "host in the page" used by the phone/browser demo build. It runs the
-// same shared simulation, generation and edit code as the real host, but keeps
-// the world in memory instead of SQLite and needs no server.
+// Offline "host in the page" for the phone/browser demo build. Runs the same
+// shared Game rules and world generator as the real host, in memory.
 import { ContentRegistry } from '../../../shared/content/registry.ts';
-import { applyEdit, applyUndo, UndoRecord } from '../../../shared/edits.ts';
-import { inspectTile } from '../../../shared/inspect.ts';
+import { Game, type Action } from '../../../shared/game/game.ts';
+import { generateWorld } from '../../../shared/game/gen.ts';
+import { PHYS_DT, type Appearance, type MoveInput } from '../../../shared/game/player.ts';
+import { defaultGenParams, type WorldGenParams } from '../../../shared/game/world.ts';
 import type { ClientMessage, SimStatus, WorldEvent, WorldMeta } from '../../../shared/protocol.ts';
-import { BASE_TICKS_PER_SECOND } from '../../../shared/sim/clock.ts';
-import { DEFAULT_SYSTEMS, seedHashOf, type SimContext } from '../../../shared/sim/systems.ts';
-import { defaultGenParams, type WorldGenParams } from '../../../shared/world.ts';
-import { generateWorld } from '../../../shared/worldgen.ts';
+import { BASE_TICKS_PER_SECOND, dateFromTick } from '../../../shared/sim/clock.ts';
 import corePack from '../../../content/packs/core/pack.json';
-import { WorldClient, decodeFauna } from '../net/client.ts';
-import { AnimalSystem } from '../../../shared/sim/animals.ts';
-import { dateFromTick, daylight } from '../../../shared/sim/clock.ts';
+import { WorldClient, characterKey } from '../net/client.ts';
 
 export class LocalClient extends WorldClient {
+  game: Game | null = null;
   private sim = { speed: 1, paused: false };
-  private debt = 0;
+  private tickDebt = 0;
   private last = performance.now();
-  private lastFlush = 0;
   private dirty = new Set<number>();
-  private strokes = new Map<string, UndoRecord>();
-  private undoStack: UndoRecord[] = [];
-  private redoStack: UndoRecord[] = [];
   private eventId = 0;
-  private stats = { tps: 0, tickMs: 0, ticks: 0, ms: 0, since: performance.now() };
-  private seedHash = 0;
-  animals: AnimalSystem | null = null;
-  private lastFauna = 0;
+  private lastRev = -1;
+  private lastPush = 0;
 
   constructor() {
     super('game', { offline: true });
     this.registry = ContentRegistry.fromPacks([corePack]);
-    this.set({ conn: 'online', clientId: 'you', role: 'god', appVersion: 'demo', clients: [{ id: 'you', name: 'You', view: 'game', role: 'god' }] });
-    setInterval(() => this.loop(), 50);
+    this.set({ conn: 'online', clientId: 'you', role: 'admin', appVersion: 'demo', clients: [{ id: 'you', name: 'You', view: 'game', role: 'admin', playerId: null }] });
+    setInterval(() => this.loop(), 1000 / 30);
   }
 
-  /** Generate a fresh world (runs on the main thread; 256² takes well under a second on phones). */
   newWorld(name: string, params: Partial<WorldGenParams>): void {
     this.set({ loading: `Shaping "${name}"…` });
     setTimeout(() => {
       const p = defaultGenParams(params);
-      const { grid, report } = generateWorld(p, this.registry!);
+      const reg = this.registry!;
+      const { world, report } = generateWorld(p, reg);
       const ts = new Date().toISOString();
       const meta: WorldMeta = {
-        id: `demo_${p.seed}`, name, width: p.width, height: p.height, params: p, calendar: { daysPerSeason: 10 }, tick: 0,
-        createdAt: ts, updatedAt: ts, parentWorldId: null, parentSnapshotId: null, origin: 'generated',
+        id: `demo_${p.seed}`, name, kind: 'layered', width: p.width, height: p.height, levels: world.levels, params: p,
+        calendar: { daysPerSeason: 10 }, tick: Math.round(240 * 0.1), spawn: report.spawn, createdAt: ts, updatedAt: ts,
+        parentWorldId: null, parentSnapshotId: null, origin: 'generated',
       };
-      this.grid = grid;
-      this.seedHash = seedHashOf(p.seed);
-      this.animals = new AnimalSystem(this.registry!);
-      const spawned = this.animals.populate(grid, this.seedHash);
-      this.undoStack = [];
-      this.redoStack = [];
-      this.dirty.clear();
-      this.set({ meta, content: this.registry!.toDTO(), events: [], worldVersion: this.state.worldVersion + 1, loading: null, canUndo: false, canRedo: false, tileInfo: null });
-      if (spawned) this.emit('fauna.populated', 'info', `${spawned} wild animals of ${this.registry!.species.length} species roam the land.`);
-      this.emit('world.created', 'important', `The world "${name}" was shaped from seed "${p.seed}" with ${report.rivers} river${report.rivers === 1 ? "" : "s"} and ${report.volcanoes} volcano${report.volcanoes === 1 ? "" : "es"}.`);
+      this.world = world;
+      this.have = new Set(Array.from({ length: world.totalChunks }, (_, k) => k));
+      this.game = new Game(world, reg, report.spawn, p.seed, {
+        touch: (x, y, z) => this.dirty.add(world.chunkId(x, y, z)),
+        event: (type, sev, msg) => this.emit(type, sev, msg),
+      });
+      this.set({ meta, content: reg.toDTO(), events: [], worldVersion: this.state.worldVersion + 1, loading: null, myId: null, me: null });
+      this.emit('world.created', 'important', `The world "${name}" was shaped from seed "${p.seed}" with ${world.levels - 1} cave levels below.`);
     }, 30);
   }
 
@@ -68,121 +58,71 @@ export class LocalClient extends WorldClient {
     for (const l of this.eventListeners) l(event);
   }
 
+  override join(name: string, appearance?: Partial<Appearance>): void {
+    const g = this.game;
+    const meta = this.state.meta;
+    if (!g || !meta) return;
+    if (this.state.myId) g.leave(this.state.myId);
+    const p = g.join(characterKey(meta.id), name, appearance);
+    this.lastRev = -1;
+    this.set({ myId: p.id });
+  }
+
+  override input(i: MoveInput): void {
+    if (this.game && this.state.myId) this.game.setInput(this.state.myId, i);
+  }
+
+  override act(action: Action): void {
+    if (!this.game || !this.state.myId) return;
+    const r = this.game.act(this.state.myId, action);
+    if (!r.ok && r.error && r.error !== 'cooldown') this.notice('warn', r.error);
+  }
+
+  override setView(): void {}
+
+  override send(msg: ClientMessage): void {
+    if (msg.type === 'setSpeed') this.sim.speed = msg.speed;
+    else if (msg.type === 'setPaused') this.sim.paused = msg.paused;
+    else if (msg.type === 'leave' && this.game && this.state.myId) {
+      this.game.leave(this.state.myId);
+      this.set({ myId: null, me: null });
+    }
+  }
+
   private status(): SimStatus {
-    return { tick: this.state.meta?.tick ?? 0, speed: this.sim.speed, paused: this.sim.paused, tps: Math.round(this.stats.tps), tickMs: this.stats.tickMs, lagging: false, population: 0, civilizations: 0, fauna: this.animals?.count ?? 0 };
+    return { tick: this.state.meta?.tick ?? 0, speed: this.sim.speed, paused: this.sim.paused, tps: 0, tickMs: 0, lagging: false, population: 0, civilizations: 0, fauna: 0, players: this.game?.players.size ?? 0 };
   }
 
   private loop(): void {
     const now = performance.now();
-    const dt = Math.min(500, now - this.last);
+    const dt = Math.min(250, now - this.last);
     this.last = now;
+    const g = this.game;
     const meta = this.state.meta;
-    if (!meta || !this.grid || this.state.loading) return;
-    if (!this.sim.paused) {
-      this.debt = Math.min(this.debt + (dt / 1000) * BASE_TICKS_PER_SECOND * this.sim.speed, BASE_TICKS_PER_SECOND * this.sim.speed);
-      const start = performance.now();
-      const ctx: SimContext = {
-        grid: this.grid, reg: this.registry!, tick: 0, seedHash: this.seedHash, calendar: meta.calendar,
-        touch: (i) => this.dirty.add(this.grid!.chunkOf(i)),
-        emit: (type, sev, msg) => this.emit(type, sev, msg),
-      };
-      while (this.debt >= 1 && performance.now() - start < 12) {
-        meta.tick++;
-        ctx.tick = meta.tick;
-        for (const s of DEFAULT_SYSTEMS) if (meta.tick % s.interval === 0) s.run(ctx);
-        this.animals?.step(this.grid, meta.tick, this.seedHash, daylight(dateFromTick(meta.tick, meta.calendar).timeOfDay), { emit: ctx.emit, touch: ctx.touch });
-        this.debt--;
-        this.stats.ticks++;
-      }
-      this.stats.ms += performance.now() - start;
+    if (!g || !meta || this.state.loading || this.sim.paused) return;
+    for (let k = 0; k < Math.max(1, Math.round(dt / (PHYS_DT * 1000))); k++) g.step();
+    this.tickDebt += (dt / 1000) * BASE_TICKS_PER_SECOND * this.sim.speed;
+    while (this.tickDebt >= 1) {
+      const prev = dateFromTick(meta.tick, meta.calendar);
+      meta.tick++;
+      this.tickDebt--;
+      const cur = dateFromTick(meta.tick, meta.calendar);
+      if (cur.seasonIndex !== prev.seasonIndex) this.emit('calendar.season', 'info', `${cur.season} arrives.`);
     }
-    if (now - this.stats.since > 1000) {
-      this.stats.tps = (this.stats.ticks * 1000) / (now - this.stats.since);
-      this.stats.tickMs = this.stats.ticks ? this.stats.ms / this.stats.ticks : 0;
-      this.stats.ticks = 0;
-      this.stats.ms = 0;
-      this.stats.since = now;
+    if (this.dirty.size) {
+      const c = [...this.dirty];
+      this.dirty.clear();
+      this.emitChunks(c);
     }
-    if (this.animals && now - this.lastFauna > 150) {
-      this.lastFauna = now;
-      this.emitFauna(decodeFauna(this.animals.netSnapshot()));
+    if (now - this.lastPush > 50) {
+      this.lastPush = now;
+      this.emitPlayers({ t: now, list: [...g.players.values()].map((p) => g.view(p)) });
+      this.damage = new Map(g.damageList());
+      const me = this.state.myId ? g.players.get(this.state.myId) : undefined;
+      if (me && me.rev !== this.lastRev) {
+        this.lastRev = me.rev;
+        this.set({ me: g.private(me), sim: this.status(), simAt: now });
+      } else if (Math.floor(now / 250) !== Math.floor((now - 50) / 250)) this.set({ sim: this.status(), simAt: now });
     }
-    if (now - this.lastFlush > 120) {
-      this.lastFlush = now;
-      if (this.dirty.size) {
-        const chunks = [...this.dirty];
-        this.dirty.clear();
-        for (const l of this.chunkListeners) l(chunks);
-      }
-      this.set({ sim: this.status(), simAt: now });
-    }
-  }
-
-  override send(msg: ClientMessage): void {
-    const grid = this.grid;
-    const reg = this.registry!;
-    switch (msg.type) {
-      case 'setSpeed':
-        this.sim.speed = msg.speed;
-        break;
-      case 'setPaused':
-        if (this.sim.paused !== msg.paused) this.emit(msg.paused ? 'host.paused' : 'host.resumed', 'info', `You ${msg.paused ? 'paused' : 'resumed'} time.`);
-        this.sim.paused = msg.paused;
-        break;
-      case 'edit': {
-        if (!grid) return;
-        let rec = this.strokes.get(msg.strokeId);
-        if (!rec) this.strokes.set(msg.strokeId, (rec = new UndoRecord(msg.cmd.tool)));
-        try {
-          for (const i of applyEdit(grid, reg, msg.cmd, rec).changed) this.dirty.add(grid.chunkOf(i));
-        } catch (e) {
-          this.set({ lastNotice: { level: 'error', message: String(e), at: Date.now() } });
-        }
-        break;
-      }
-      case 'endStroke': {
-        const rec = this.strokes.get(msg.strokeId);
-        this.strokes.delete(msg.strokeId);
-        if (rec?.size) {
-          this.undoStack.push(rec);
-          if (this.undoStack.length > 60) this.undoStack.shift();
-          this.redoStack = [];
-        }
-        break;
-      }
-      case 'undo':
-      case 'redo': {
-        if (!grid) return;
-        const from = msg.type === 'undo' ? this.undoStack : this.redoStack;
-        const to = msg.type === 'undo' ? this.redoStack : this.undoStack;
-        const rec = from.pop();
-        if (!rec) return;
-        for (const i of applyUndo(grid, rec, msg.type)) this.dirty.add(grid.chunkOf(i));
-        to.push(rec);
-        break;
-      }
-      case 'inspect': {
-        if (!grid || !this.state.meta) return;
-        const info = inspectTile(grid, reg, this.state.meta, msg.x, msg.y);
-        if (info && this.animals) {
-          const a = this.animals.nearestTo(msg.fx ?? msg.x + 0.5, msg.fy ?? msg.y + 0.5, 1.2);
-          info.animal = a >= 0 ? this.animals.info(a) : null;
-        }
-        if (info) this.set({ tileInfo: info });
-        return;
-      }
-      case 'spawn': {
-        if (!grid || !this.animals) return;
-        const sIdx = reg.speciesIdx(msg.species);
-        if (sIdx === undefined) return;
-        const n = this.animals.spawnNear(grid, sIdx, msg.x, msg.y, msg.count, (this.state.meta?.tick ?? 0) * 7 + msg.x);
-        const def = reg.species[sIdx]!;
-        if (n.length) this.emit('god.spawn', 'info', `You released ${n.length} ${n.length > 1 ? (def.plural ?? def.name + 's').toLowerCase() : def.name.toLowerCase()}.`);
-        return;
-      }
-      default:
-        return;
-    }
-    this.set({ canUndo: this.undoStack.length > 0, canRedo: this.redoStack.length > 0, sim: this.status(), simAt: performance.now() });
   }
 }

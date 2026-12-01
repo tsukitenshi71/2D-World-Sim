@@ -10,7 +10,7 @@ export function WorldManager({ s, onClose, initialTab = 'worlds' }: { s: ClientS
   const [tab, setTab] = useState<Tab>(initialTab);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const isAdmin = s.role === 'god';
+  const isAdmin = s.role === 'admin';
 
   const run = async (label: string, fn: () => Promise<unknown>, close = false) => {
     setBusy(label);
@@ -71,7 +71,7 @@ function WorldsTab({ s, run, disabled }: { s: ClientState; run: Run; disabled: b
                 {w.name} {active && <span className="pill">Running</span>}
               </div>
               <div className="muted small">
-                {formatDate(dateFromTick(w.tick, w.calendar))} · {w.width}×{w.height} · {w.params.shape}
+                {formatDate(dateFromTick(w.tick, w.calendar))} · {w.width}×{w.height} · {w.levels - 1} cave levels
               </div>
               <div className="muted small">
                 Seed <code>{w.params.seed}</code> · {w.snapshotCount} checkpoints
@@ -103,38 +103,12 @@ function WorldsTab({ s, run, disabled }: { s: ClientState; run: Run; disabled: b
 
 const SIZES = [
   ['tiny', '128 × 128 — quick tests'],
-  ['small', '256 × 256'],
-  ['medium', '512 × 512 — recommended'],
-  ['large', '1024 × 1024'],
-  ['huge', '2048 × 2048 — needs a strong PC'],
+  ['small', '256 × 256 — recommended'],
+  ['medium', '512 × 512'],
+  ['large', '1024 × 1024 — needs a strong PC'],
 ];
 
-function WorldParamsFields({ v, set }: { v: Record<string, any>; set: (k: string, val: unknown) => void }) {
-  return (
-    <>
-      <label>Name<input value={v.name} maxLength={60} onChange={(e) => set('name', e.target.value)} /></label>
-      <label>Seed <span className="muted small">(same seed = same world)</span>
-        <div className="row"><input value={v.seed} maxLength={64} placeholder="random" onChange={(e) => set('seed', e.target.value)} />
-          <button type="button" className="btn" onClick={() => set('seed', Math.random().toString(36).slice(2, 10))}>🎲</button></div>
-      </label>
-      <label>Shape
-        <select value={v.shape} onChange={(e) => set('shape', e.target.value)}>
-          <option value="continents">Continents</option>
-          <option value="pangaea">Pangaea (one landmass)</option>
-          <option value="archipelago">Archipelago</option>
-          <option value="islands">Many islands</option>
-        </select>
-      </label>
-      <label>Water coverage: {Math.round(v.waterRatio * 100)}%<input type="range" min={0.2} max={0.85} step={0.01} value={v.waterRatio} onChange={(e) => set('waterRatio', Number(e.target.value))} /></label>
-      <label>Climate: {v.temperatureOffset > 0 ? 'warmer' : v.temperatureOffset < 0 ? 'colder' : 'temperate'}<input type="range" min={-0.3} max={0.3} step={0.02} value={v.temperatureOffset} onChange={(e) => set('temperatureOffset', Number(e.target.value))} /></label>
-      <label>Rainfall: {v.rainfallOffset > 0 ? 'wetter' : v.rainfallOffset < 0 ? 'drier' : 'normal'}<input type="range" min={-0.3} max={0.3} step={0.02} value={v.rainfallOffset} onChange={(e) => set('rainfallOffset', Number(e.target.value))} /></label>
-      <label>Rivers: {v.riverDensity}×<input type="range" min={0} max={4} step={0.25} value={v.riverDensity} onChange={(e) => set('riverDensity', Number(e.target.value))} /></label>
-      <label>Days per season<input type="number" min={1} max={90} value={v.daysPerSeason} onChange={(e) => set('daysPerSeason', Number(e.target.value))} /></label>
-    </>
-  );
-}
-
-const defaults = () => ({ name: 'New World', seed: '', size: 'medium', shape: 'continents', waterRatio: 0.55, temperatureOffset: 0, rainfallOffset: 0, riverDensity: 1, daysPerSeason: 10 });
+const defaults = () => ({ name: 'New World', seed: '', size: 'small', caveLevels: 3, waterLevel: 0.2, mountains: 0.12, temperatureOffset: 0, moistureOffset: 0, daysPerSeason: 10 });
 
 function NewWorldTab({ run, disabled }: { run: Run; disabled: boolean }) {
   const [v, setV] = useState<Record<string, any>>(defaults);
@@ -144,13 +118,21 @@ function NewWorldTab({ run, disabled }: { run: Run; disabled: boolean }) {
       e.preventDefault();
       void run(`Generating ${v.name}`, () => api.createWorld(v), true);
     }}>
-      <label>Size
-        <select value={v.size} onChange={(e) => set('size', e.target.value)}>
-          {SIZES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-        </select>
+      <label>Name<input value={v.name} maxLength={60} onChange={(e) => set('name', e.target.value)} /></label>
+      <label>Seed <span className="muted small">(same seed = same world)</span>
+        <div className="row"><input value={v.seed} maxLength={64} placeholder="random" onChange={(e) => set('seed', e.target.value)} />
+          <button type="button" className="btn" onClick={() => set('seed', Math.random().toString(36).slice(2, 10))}>🎲</button></div>
       </label>
-      <WorldParamsFields v={v} set={set} />
-      <p className="muted small">The current world is saved and keeps its history; you can switch back at any time.</p>
+      <label>Size
+        <select value={v.size} onChange={(e) => set('size', e.target.value)}>{SIZES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+      </label>
+      <label>Cave levels: {v.caveLevels}<input type="range" min={0} max={3} step={1} value={v.caveLevels} onChange={(e) => set('caveLevels', Number(e.target.value))} /></label>
+      <label>Water: {Math.round(v.waterLevel * 100)}%<input type="range" min={0.05} max={0.5} step={0.01} value={v.waterLevel} onChange={(e) => set('waterLevel', Number(e.target.value))} /></label>
+      <label>Mountains: {Math.round(v.mountains * 100)}%<input type="range" min={0} max={0.35} step={0.01} value={v.mountains} onChange={(e) => set('mountains', Number(e.target.value))} /></label>
+      <label>Climate: {v.temperatureOffset > 0 ? 'warmer' : v.temperatureOffset < 0 ? 'colder' : 'temperate'}<input type="range" min={-0.3} max={0.3} step={0.02} value={v.temperatureOffset} onChange={(e) => set('temperatureOffset', Number(e.target.value))} /></label>
+      <label>Rainfall: {v.moistureOffset > 0 ? 'wetter' : v.moistureOffset < 0 ? 'drier' : 'normal'}<input type="range" min={-0.3} max={0.3} step={0.02} value={v.moistureOffset} onChange={(e) => set('moistureOffset', Number(e.target.value))} /></label>
+      <label>Days per season<input type="number" min={1} max={90} value={v.daysPerSeason} onChange={(e) => set('daysPerSeason', Number(e.target.value))} /></label>
+      <p className="muted small">The current world is saved and keeps running state; you can switch back at any time.</p>
       <button className="btn primary" disabled={disabled}>Create world</button>
     </form>
   );
@@ -211,66 +193,15 @@ function TimelineTab({ s, run, disabled }: { s: ClientState; run: Run; disabled:
 }
 
 function ImportTab({ run, disabled }: { run: Run; disabled: boolean }) {
-  const [hm, setHm] = useState<{ preview: string; data: Uint8Array; size: number } | null>(null);
-  const [v, setV] = useState<Record<string, any>>(() => ({ ...defaults(), name: 'Imported Map', size: 512, waterRatio: 0.5 }));
-  const set = (k: string, val: unknown) => setV((o) => ({ ...o, [k]: val }));
-
-  const loadImage = async (file: File, size: number) => {
-    const bmp = await createImageBitmap(file);
-    const cv = document.createElement('canvas');
-    cv.width = size;
-    cv.height = size;
-    const ctx = cv.getContext('2d')!;
-    ctx.drawImage(bmp, 0, 0, size, size);
-    const px = ctx.getImageData(0, 0, size, size).data;
-    const data = new Uint8Array(size * size);
-    for (let i = 0; i < data.length; i++) data[i] = Math.round(px[i * 4]! * 0.3 + px[i * 4 + 1]! * 0.59 + px[i * 4 + 2]! * 0.11);
-    setHm({ preview: cv.toDataURL(), data, size });
-  };
-  const [file, setFile] = useState<File | null>(null);
-
   return (
     <div className="import-grid">
       <section>
         <h3>Import a saved world</h3>
-        <p className="muted small">Load a <code>.aiworld</code> file exported from this or another computer. It is added as a new world.</p>
+        <p className="muted small">Load a <code>.aiworld</code> file exported from this or another computer. It is added as a new world, with its characters.</p>
         <input type="file" accept=".aiworld,.json,.gz" disabled={disabled} onChange={(e) => {
           const f = e.target.files?.[0];
           if (f) void run(`Importing ${f.name}`, () => api.importSave(f), true);
         }} />
-      </section>
-      <section>
-        <h3>Create a world from a heightmap image</h3>
-        <p className="muted small">Any PNG/JPG: bright = high ground, dark = sea. Climate, rivers and biomes are generated on top.</p>
-        <input type="file" accept="image/*" disabled={disabled} onChange={(e) => {
-          const f = e.target.files?.[0];
-          if (f) {
-            setFile(f);
-            void loadImage(f, v.size);
-          }
-        }} />
-        {hm && (
-          <form className="form" onSubmit={(e) => {
-            e.preventDefault();
-            let bin = '';
-            for (let i = 0; i < hm.data.length; i++) bin += String.fromCharCode(hm.data[i]!);
-            const { size, ...rest } = v;
-            void run('Generating from heightmap', () => api.importHeightmap({ ...rest, width: hm.size, height: hm.size, data: btoa(bin) }), true);
-          }}>
-            <img className="hm-preview" src={hm.preview} alt="heightmap preview" />
-            <label>Resolution
-              <select value={v.size} onChange={(e) => {
-                const n = Number(e.target.value);
-                set('size', n);
-                if (file) void loadImage(file, n);
-              }}>
-                {[256, 512, 1024].map((n) => <option key={n} value={n}>{n} × {n}</option>)}
-              </select>
-            </label>
-            <WorldParamsFields v={v} set={set} />
-            <button className="btn primary" disabled={disabled}>Create world from image</button>
-          </form>
-        )}
       </section>
     </div>
   );

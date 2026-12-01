@@ -10,21 +10,19 @@ import { createHandler } from '../server/http.ts';
 import { WorldHost } from '../server/host.ts';
 import { NetHub } from '../server/net.ts';
 import { WorldStore } from '../server/store.ts';
-import { BIN_CHUNKS, BIN_WORLD, decodeBinary } from '../shared/protocol.ts';
-import { CLIENT_LAYERS } from '../shared/world.ts';
+import { BIN_CHUNKS, decodeBinary } from '../shared/protocol.ts';
+import { CHUNK_BYTES } from '../shared/game/world.ts';
 import { registry, tempDir } from './helpers.ts';
 
 const dir = tempDir();
 const store = new WorldStore(join(dir, 'w.sqlite'));
 const server = createServer();
 const net = new NetHub(server);
-const config = ConfigSchema.parse({ autosaveSeconds: 3600 });
-const host = new WorldHost(store, registry, config, {
-  broadcast: (m) => net.broadcast(m), broadcastBinary: (d) => net.broadcastBinary(d), clientCount: () => net.count,
+const host = new WorldHost(store, registry, ConfigSchema.parse({ autosaveSeconds: 3600 }), {
+  broadcast: (m) => net.broadcast(m), clients: () => net.clients(), clientCount: () => net.count,
 });
 net.host = host;
-const paths = { dataDir: dir, dbFile: join(dir, 'w.sqlite'), clientDist: join(dir, 'nodist') } as Paths;
-server.on('request', createHandler(host, net, paths, () => {}));
+server.on('request', createHandler(host, net, { dataDir: dir, dbFile: join(dir, 'w.sqlite'), clientDist: join(dir, 'nodist') } as Paths, () => {}));
 await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
 const port = (server.address() as { port: number }).port;
 const base = `http://127.0.0.1:${port}`;
@@ -42,118 +40,90 @@ function connect() {
   const json: any[] = [];
   const bin: ReturnType<typeof decodeBinary>[] = [];
   ws.on('message', (d, isBin) => (isBin ? bin.push(decodeBinary(new Uint8Array(d as Buffer))) : json.push(JSON.parse(d.toString()))));
-  const waitFor = async <T>(fn: () => T | undefined, ms = 8000): Promise<T> => {
+  const waitFor = async <T>(fn: () => T | undefined | false, ms = 8000): Promise<T> => {
     const end = Date.now() + ms;
     while (Date.now() < end) {
       const v = fn();
       if (v) return v;
-      await new Promise((r) => setTimeout(r, 30));
+      await new Promise((r) => setTimeout(r, 25));
     }
     throw new Error('timeout');
   };
-  return { ws, json, bin, waitFor, send: (m: unknown) => ws.send(JSON.stringify(m)) };
+  const open = new Promise((r) => ws.on('open', r));
+  return { ws, json, bin, waitFor, open, send: async (m: unknown) => { await open; ws.send(JSON.stringify(m)); } };
 }
 
-test('a client receives hello, world metadata and the tile mirror', async () => {
+test('join → move → stream chunks → mine, all server-authoritative', async () => {
   const c = connect();
-  const hello = await c.waitFor(() => c.json.find((m) => m.type === 'hello'));
-  assert.equal(hello.role, 'god');
   const world = await c.waitFor(() => c.json.find((m) => m.type === 'world'));
-  assert.equal(world.meta.name, 'Test World');
-  const frame = await c.waitFor(() => c.bin.find((b) => b.kind === BIN_WORLD));
-  const raw = inflateRawSync(frame.payload);
-  assert.equal(raw.length, 128 * 128 * CLIENT_LAYERS.length);
-  assert.equal(raw[0], host.grid.layers.height[0]);
+  assert.equal(world.meta.kind, 'layered');
+  await c.send({ type: 'join', key: 'test-key-123', name: 'Tester' });
+  const you = await c.waitFor(() => c.json.find((m) => m.type === 'you'));
+  const me = await c.waitFor(() => c.json.find((m) => m.type === 'me'));
+  assert.ok(me.me.inventory.some((s: any) => s?.item === 'copper_pickaxe'));
+  const p = host.game.players.get(you.playerId)!;
+  // clear space and walk right
+  const cx = Math.floor(p.x);
+  const cy = Math.floor(p.y);
+  for (let dx = -2; dx <= 4; dx++) for (let dy = -1; dy <= 1; dy++) host.world.block[host.world.idx(cx + dx, cy + dy, 0)] = 0;
+  const x0 = p.x;
+  await c.send({ type: 'input', mx: 1, my: 0, run: false, seq: 1 });
+  await c.waitFor(() => p.x > x0 + 1);
+  await c.send({ type: 'input', mx: 0, my: 0, run: false, seq: 2 });
+  // subscribe to the chunk we're in
+  const chunk = host.world.chunkId(cx, cy, 0);
+  await c.send({ type: 'view', z: 0, chunks: [chunk] });
+  const frame = await c.waitFor(() => c.bin.find((f) => f.kind === BIN_CHUNKS && f.header.chunks.includes(chunk)));
+  assert.equal(inflateRawSync(frame.payload).length, frame.header.chunks.length * CHUNK_BYTES);
+  // mine a rock next to the player
+  await new Promise((r) => setTimeout(r, 300));
+  const tx = Math.floor(p.x) + 1;
+  const ty = Math.floor(p.y);
+  host.world.block[host.world.idx(tx, ty, 0)] = registry.blockIdx('boulder')!;
+  const before = c.bin.length;
+  for (let k = 0; k < 8 && host.world.block[host.world.idx(tx, ty, 0)]; k++) {
+    await c.send({ type: 'act', action: { type: 'use', x: tx, y: ty } });
+    await new Promise((r) => setTimeout(r, 420));
+  }
+  assert.equal(host.world.block[host.world.idx(tx, ty, 0)], 0, 'boulder mined');
+  await c.waitFor(() => c.bin.length > before, 3000);
+  const me2 = await c.waitFor(() => [...c.json].reverse().find((m) => m.type === 'me' && m.me.inventory.some((s: any) => s?.item === 'stone')));
+  assert.ok(me2);
   c.ws.close();
+  await c.waitFor(() => !host.game.players.has(you.playerId));
+  // reconnecting restores the character
+  const c2 = connect();
+  await c2.send({ type: 'join', key: 'test-key-123', name: '' });
+  const me3 = await c2.waitFor(() => c2.json.find((m) => m.type === 'me'));
+  assert.ok(me3.me.inventory.some((s: any) => s?.item === 'stone'), 'inventory persisted');
+  c2.ws.close();
 });
 
-test('edits are applied by the host and broadcast to every client; undo works', async () => {
-  const a = connect();
-  const b = connect();
-  await a.waitFor(() => a.bin.find((f) => f.kind === BIN_WORLD));
-  await b.waitFor(() => b.bin.find((f) => f.kind === BIN_WORLD));
-  const i = host.grid.idx(64, 64);
-  const before = host.grid.layers.height[i]!;
-  a.send({ type: 'edit', strokeId: 's1', cmd: { tool: 'raise', x: 64, y: 64, radius: 2, strength: 1 } });
-  a.send({ type: 'endStroke', strokeId: 's1' });
-  const chunkFrame = await b.waitFor(() => b.bin.find((f) => f.kind === BIN_CHUNKS));
-  assert.ok(chunkFrame.header.chunks.includes(host.grid.chunkOf(i)));
-  assert.ok(host.grid.layers.height[i]! > before);
-  await a.waitFor(() => a.json.find((m) => m.type === 'undoState' && m.canUndo));
-  a.send({ type: 'undo' });
-  await a.waitFor(() => (host.grid.layers.height[i] === before ? true : undefined));
-  a.ws.close();
-  b.ws.close();
-});
-
-test('invalid messages are rejected with a notice, not applied', async () => {
+test('invalid messages and impossible actions are rejected', async () => {
   const c = connect();
-  await c.waitFor(() => c.json.find((m) => m.type === 'hello'));
-  c.send({ type: 'edit', strokeId: 'x', cmd: { tool: 'format_c', x: 1, y: 1, radius: 1, strength: 1 } });
-  c.ws.send('not json');
+  await c.send({ type: 'act', action: { type: 'give', item: 'gold_bar' } });
+  await c.send({ type: 'act', action: { type: 'use', x: 1, y: 1 } });
   const notices = await c.waitFor(() => (c.json.filter((m) => m.type === 'notice').length >= 2 ? c.json.filter((m) => m.type === 'notice') : undefined));
   assert.ok(notices.every((n) => n.level === 'error'));
+  await c.send({ type: 'join', key: 'reach-key-1', name: 'Reach' });
+  await c.waitFor(() => c.json.find((m) => m.type === 'you'));
+  await c.send({ type: 'act', action: { type: 'use', x: 1, y: 1 } });
+  const r = await c.waitFor(() => c.json.find((m) => m.type === 'result'));
+  assert.equal(r.error, 'Too far away');
   c.ws.close();
 });
 
-test('time advances while no browser is connected, and speed/pause controls work', async () => {
+test('the world clock runs with nobody connected; REST works', async () => {
   const t0 = host.meta.tick;
-  await new Promise((r) => setTimeout(r, 600));
-  assert.ok(host.meta.tick > t0, 'simulation runs headless');
-  host.setPaused(true);
-  const t1 = host.meta.tick;
-  await new Promise((r) => setTimeout(r, 300));
-  assert.equal(host.meta.tick, t1);
-  host.setPaused(false);
-});
-
-test('simulation steps are deterministic from the same state', () => {
-  const t = host.meta.tick;
-  host.setPaused(true);
-  const saved = Object.fromEntries(Object.entries(host.grid.layers).map(([k, v]) => [k, v.slice()]));
-  const fauna = host.animals.serialize();
-  for (let k = 0; k < 300; k++) host.step();
-  const sumA = host.grid.checksum();
-  for (const [k, v] of Object.entries(saved)) host.grid.layers[k as keyof typeof host.grid.layers].set(v);
-  host.meta.tick = t;
-  host.animals.load(fauna);
-  for (let k = 0; k < 300; k++) host.step();
-  assert.equal(host.grid.checksum(), sumA);
-  host.setPaused(false);
-});
-
-test('REST: status, checkpoints, branching and export', async () => {
-  const status = await (await fetch(`${base}/api/status`)).json();
-  assert.equal(status.world.name, 'Test World');
+  await new Promise((r) => setTimeout(r, 500));
+  assert.ok(host.meta.tick > t0);
+  const st = await (await fetch(`${base}/api/stats/world`)).json();
+  assert.equal(st.levels.length, host.world.levels);
+  const map = await fetch(`${base}/api/map?z=1`);
+  assert.equal(map.headers.get('content-type'), 'image/png');
   const snap = await (await fetch(`${base}/api/snapshots`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ label: 'cp' }) })).json();
   assert.ok(snap.snapshot.id > 0);
-  const br = await fetch(`${base}/api/snapshots/${snap.snapshot.id}/branch`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Alt', activate: false }) });
-  assert.equal(br.status, 201);
-  const worlds = await (await fetch(`${base}/api/worlds`)).json();
-  assert.equal(worlds.worlds.length, 2);
   const exp = await fetch(`${base}/api/worlds/${host.meta.id}/export`);
   assert.equal(exp.status, 200);
-  assert.ok((await exp.arrayBuffer()).byteLength > 1000);
-  const bad = await fetch(`${base}/api/worlds`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: '', size: 'galactic' }) });
-  assert.equal(bad.status, 400);
-  const missing = await fetch(`${base}/api/nope`);
-  assert.equal(missing.status, 404);
-});
-
-test('wildlife is populated, streamed to clients, spawnable and persisted', async () => {
-  assert.ok(host.animals.count > 0, 'world has animals');
-  const c = connect();
-  await c.waitFor(() => c.bin.find((f) => f.kind === BIN_WORLD));
-  const ent = await c.waitFor(() => c.bin.find((f) => f.kind === 3));
-  assert.equal(inflateRawSync(ent.payload).length, ent.header.count * 12);
-  const before = host.animals.count;
-  // find land
-  let lx = -1, ly = -1;
-  for (let i = 0; i < host.grid.size && lx < 0; i++) if (!host.reg.isWater(host.grid.layers.biome[i]!)) { lx = i % host.grid.width; ly = Math.floor(i / host.grid.width); }
-  c.send({ type: 'spawn', species: 'bear', x: lx, y: ly, count: 2 });
-  await c.waitFor(() => (host.animals.count > before ? true : undefined));
-  host.save('manual');
-  const stored = store.loadEntities(host.meta.id)!;
-  assert.ok(stored.length > 100);
-  c.ws.close();
+  assert.equal((await fetch(`${base}/api/worlds`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: '' }) })).status, 400);
 });

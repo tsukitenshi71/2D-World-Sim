@@ -1,104 +1,203 @@
-// Validated, versioned schemas for content packs. New content categories are
-// added here as new optional arrays so older packs stay valid.
+// Validated, versioned content-pack schemas (v2: top-down 3/4 layered block world).
+// Everything the engine knows about blocks, walls, items, recipes, biomes and
+// creatures comes from packs like these — new content needs no code changes.
 import { z } from 'zod';
 
-export const CONTENT_SCHEMA_VERSION = 1;
+export const CONTENT_SCHEMA_VERSION = 2;
 
 const id = z.string().regex(/^[a-z][a-z0-9_]{1,47}$/, 'ids are lowercase snake_case, 2-48 chars');
 const hexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 const unit = z.number().min(0).max(1);
 const range = z.tuple([unit, unit]).refine(([a, b]) => a <= b, 'range min must be <= max');
+const intRange = z.tuple([z.number().int().min(0), z.number().int().min(0)]).refine(([a, b]) => a <= b, 'range min must be <= max');
 
-/** Procedural pixel-art styles the renderer knows how to draw. Sprite-based tiles come later. */
-export const TILE_STYLES = [
-  'grass', 'forest', 'jungle', 'conifer', 'sand', 'dunes', 'rock', 'snow', 'ice',
-  'water', 'deep_water', 'swamp', 'lava', 'savanna', 'tundra', 'beach',
+export const TOOL_TYPES = ['pickaxe', 'axe', 'hammer', 'hoe', 'any'] as const;
+export const RARITIES = ['common', 'uncommon', 'rare', 'epic', 'legendary'] as const;
+
+/** Procedural texture styles the client knows how to paint (sprite sheets can replace them later). */
+/** Painter styles for blocks (things standing on a tile). */
+export const BLOCK_STYLES = [
+  'rock', 'ore', 'crystal', 'boulder', 'tree', 'bush', 'cactus', 'plant', 'flower', 'mushroom', 'wall', 'fence',
+  'torch', 'workbench', 'furnace', 'chest', 'stairs_down', 'stairs_up', 'bedrock', 'glass', 'door',
+] as const;
+/** Painter styles for floors (the ground layer). */
+export const FLOOR_STYLES = [
+  'grass', 'dirt', 'sand', 'snow', 'ice', 'mud', 'jungle_grass', 'stone', 'cave', 'ash', 'planks', 'tiles', 'path', 'farmland', 'gravel',
 ] as const;
 
-export const BiomeSchema = z.object({
+const DropSchema = z.object({ item: id, count: intRange.default([1, 1]), chance: unit.default(1) });
+
+export const BlockSchema = z.object({
   id,
   name: z.string().min(1).max(48),
-  kind: z.enum(['land', 'water']),
   description: z.string().max(400).default(''),
+  style: z.enum(BLOCK_STYLES),
   color: hexColor,
   colorAlt: hexColor,
-  /** Natural surface colour used by the realistic renderer (defaults to color). */
-  albedo: hexColor.optional(),
-  style: z.enum(TILE_STYLES),
-  tags: z.array(id).default([]),
-  fertility: unit.default(0.5),
-  maxVegetation: unit.default(0.5),
-  movementCost: z.number().min(0.1).max(20).default(1),
-  /** Climate conditions used when classifying generated or re-shaped terrain. */
-  rules: z
-    .object({ height: range.optional(), temperature: range.optional(), rainfall: range.optional() })
-    .default({}),
-  /** Higher priority rules are tested first. Biomes with placement=special are only placed by generator passes or painting. */
-  priority: z.number().int().min(0).max(1000).default(0),
-  placement: z.enum(['classified', 'special']).default('classified'),
+  /** Ore / highlight colour for ore, crystal and decoration styles. */
+  accent: hexColor.optional(),
+  solid: z.boolean().default(true),
+  /** How much light the block stops (0 transparent … 1 opaque). */
+  opacity: unit.default(1),
+  /** Light emitted, 0..1, and its colour. */
+  light: unit.default(0),
+  lightColor: hexColor.default('#ffd9a0'),
+  /** Hit points; each swing deals the tool's damage. */
+  durability: z.number().min(1).max(10000).default(40),
+  tool: z.enum(TOOL_TYPES).default('pickaxe'),
+  /** Minimum tool tier able to break it. */
+  minTier: z.number().int().min(0).max(20).default(0),
+  unbreakable: z.boolean().default(false),
+  /** Visual height in tiles (3/4 view): rocks ~1, walls ~1.4, trees ~3. */
+  height: z.number().min(0).max(8).default(1),
+  /** Style variant (e.g. tree species: oak, pine, palm, jungle, birch). */
+  variant: z.string().max(32).optional(),
+  drops: z.array(DropSchema).optional(),
+  /** Crafting station capability (e.g. "workbench", "furnace"). */
+  station: id.optional(),
+  /** Travels between levels: +1 = down, -1 = up. */
+  stairs: z.number().int().min(-1).max(1).optional(),
 });
-export type BiomeDef = z.infer<typeof BiomeSchema>;
+export type BlockDef = z.infer<typeof BlockSchema>;
 
-export const ResourceSchema = z.object({
+export const FloorSchema = z.object({
+  id,
+  name: z.string().min(1).max(48),
+  style: z.enum(FLOOR_STYLES),
+  color: hexColor,
+  colorAlt: hexColor,
+  accent: hexColor.optional(),
+  durability: z.number().min(1).max(10000).default(30),
+  tool: z.enum(TOOL_TYPES).default('hammer'),
+  drops: z.array(DropSchema).optional(),
+  /** Walking speed multiplier. */
+  speed: z.number().min(0.2).max(2).default(1),
+  /** Natural floors are generated; built floors are placed by players/NPCs. */
+  natural: z.boolean().default(true),
+});
+export type FloorDef = z.infer<typeof FloorSchema>;
+
+export const LiquidSchema = z.object({
+  id,
+  name: z.string().min(1).max(48),
+  color: hexColor,
+  /** 0..1 opacity of the liquid surface when drawn. */
+  alpha: unit.default(0.65),
+  light: unit.default(0),
+  /** Damage per second to creatures inside. */
+  damage: z.number().min(0).max(1000).default(0),
+  /** Movement drag inside (0 none … 1 heavy). */
+  drag: unit.default(0.5),
+});
+export type LiquidDef = z.infer<typeof LiquidSchema>;
+
+export const ItemSchema = z.object({
   id,
   name: z.string().min(1).max(48),
   description: z.string().max(400).default(''),
-  color: hexColor,
-  /** 0..1 — how much of eligible terrain gets this resource. */
-  abundance: unit,
-  /** Noise scale: larger values make bigger, sparser veins. */
-  veinScale: z.number().min(2).max(200).default(20),
-  /** Biome tags this resource can appear under. Empty = any land. */
-  biomeTags: z.array(id).default([]),
-  minHeight: unit.default(0),
-  underground: z.boolean().default(true),
+  category: z.enum(['block', 'wall', 'tool', 'weapon', 'material', 'food', 'furniture', 'light', 'armor', 'misc']),
+  maxStack: z.number().int().min(1).max(9999).default(999),
+  rarity: z.enum(RARITIES).default('common'),
+  value: z.number().int().min(0).default(1),
+  places: id.optional(),
+  placesFloor: id.optional(),
+  tool: z
+    .object({
+      type: z.enum(['pickaxe', 'axe', 'hammer', 'hoe']),
+      tier: z.number().int().min(0).max(20),
+      /** Damage dealt to blocks per swing. */
+      power: z.number().min(1).max(1000),
+      /** Swings per second. */
+      speed: z.number().min(0.5).max(10).default(3),
+      /** Reach in tiles. */
+      reach: z.number().min(2).max(12).default(5),
+    })
+    .optional(),
+  food: z.object({ hunger: z.number().min(0).max(100), health: z.number().min(0).max(100).default(0) }).optional(),
+  /** Icon drawing hint for non-block items. */
+  icon: z.string().max(48).optional(),
+  color: hexColor.optional(),
 });
-export type ResourceDef = z.infer<typeof ResourceSchema>;
+export type ItemDef = z.infer<typeof ItemSchema>;
+
+export const RecipeSchema = z.object({
+  id,
+  output: z.object({ item: id, count: z.number().int().min(1).max(999).default(1) }),
+  inputs: z.array(z.object({ item: id, count: z.number().int().min(1).max(999) })).min(1),
+  /** Required nearby station capability (blocks with `station`). Omit for hand crafting. */
+  station: id.optional(),
+});
+export type RecipeDef = z.infer<typeof RecipeSchema>;
+
+export const SurfaceBiomeSchema = z.object({
+  id,
+  name: z.string().min(1).max(48),
+  floor: id,
+  /** Climate window this biome claims (0..1 temperature and moisture). */
+  temperature: range,
+  moisture: range,
+  priority: z.number().int().min(0).max(1000).default(0),
+  /** Block objects scattered on the biome with a per-tile chance (trees, bushes, boulders, plants). */
+  features: z.array(z.object({ block: id, chance: unit })).default([]),
+  sky: hexColor.optional(),
+});
+export type SurfaceBiomeDef = z.infer<typeof SurfaceBiomeSchema>;
+
+export const CaveLevelSchema = z.object({
+  name: z.string().min(1).max(48),
+  floor: id,
+  rock: id,
+  /** 0 mostly solid … 1 mostly open caverns. */
+  openness: unit.default(0.42),
+  ores: z.array(z.object({ block: id, frequency: unit, size: z.number().int().min(1).max(40) })).default([]),
+  liquid: z.object({ id, chance: unit }).optional(),
+  features: z.array(z.object({ block: id, chance: unit })).default([]),
+  /** Ambient light 0 dark … 1 bright. */
+  ambient: unit.default(0.05),
+});
+export type CaveLevelDef = z.infer<typeof CaveLevelSchema>;
+
+export const WorldGenSchema = z.object({
+  water: id,
+  lava: id.optional(),
+  shore: id,
+  riverbed: id,
+  mountainFloor: id,
+  mountainRock: id,
+  bedrock: id,
+  stairsDown: id,
+  stairsUp: id,
+  /** 0..1 share of the surface that is water. */
+  waterLevel: unit.default(0.22),
+  /** 0..1 share of the surface that is mountain rock. */
+  mountains: unit.default(0.12),
+  rivers: z.number().min(0).max(5).default(1),
+  caves: z.array(CaveLevelSchema).max(8).default([]),
+});
 
 export const SpeciesSchema = z.object({
   id,
   name: z.string().min(1).max(48),
-  /** Plural form for messages (defaults to name + "s"). */
   plural: z.string().max(48).optional(),
   description: z.string().max(400).default(''),
-  /** Illustration template (client creature art) — custom sprite sheets arrive with the Content Studio. */
   art: z.string().max(48),
-  /** Body length in tiles (drawing scale). */
-  size: z.number().min(0.2).max(4),
+  size: z.number().min(0.2).max(6),
   diet: z.enum(['herbivore', 'carnivore', 'omnivore']),
-  /** Species ids this one hunts. */
   prey: z.array(id).default([]),
-  /** Biome tags it prefers to live in and spawn on. */
   habitats: z.array(id).min(1),
-  /** Walking speed in tiles per tick; running is 1.7×. */
-  speed: z.number().min(0.005).max(0.5),
+  speed: z.number().min(0.005).max(1),
   lifespanDays: z.number().min(5).max(5000),
   maturityDays: z.number().min(1).max(1000),
   litter: z.tuple([z.number().int().min(1).max(12), z.number().int().min(1).max(12)]),
   breedCooldownDays: z.number().min(1).max(1000),
-  /** Days it survives without eating. */
   starveDays: z.number().min(1).max(200),
-  /** 0 solitary … 1 strongly herding. */
   herd: unit.default(0),
-  /** Comfortable effective temperature range 0..1. */
   temperature: range.default([0, 1]),
-  /** Animals spawned per 1000 suitable tiles when a world is populated. */
   density: z.number().min(0).max(50),
   maxPopulation: z.number().int().min(1).max(20000).default(1500),
-  /** Distance (tiles) it notices predators/prey. */
-  senseRange: z.number().min(1).max(30).default(8),
+  senseRange: z.number().min(1).max(40).default(8),
 });
 export type SpeciesDef = z.infer<typeof SpeciesSchema>;
-
-export const GeneratorSchema = z.object({
-  shallowWater: id,
-  deepWater: id,
-  river: id,
-  lake: id,
-  beach: id,
-  volcanic: id,
-  fallbackLand: id,
-});
 
 export const ContentPackSchema = z.object({
   schemaVersion: z.literal(CONTENT_SCHEMA_VERSION),
@@ -106,10 +205,16 @@ export const ContentPackSchema = z.object({
   name: z.string().min(1).max(80),
   version: z.string().regex(/^\d+\.\d+\.\d+$/),
   description: z.string().max(1000).default(''),
-  biomes: z.array(BiomeSchema).default([]),
-  resources: z.array(ResourceSchema).default([]),
+  blocks: z.array(BlockSchema).default([]),
+  floors: z.array(FloorSchema).default([]),
+  liquids: z.array(LiquidSchema).default([]),
+  items: z.array(ItemSchema).default([]),
+  recipes: z.array(RecipeSchema).default([]),
+  biomes: z.array(SurfaceBiomeSchema).default([]),
   species: z.array(SpeciesSchema).default([]),
-  generator: GeneratorSchema.optional(),
+  worldgen: WorldGenSchema.optional(),
+  /** Items a new character starts with. */
+  starterKit: z.array(z.object({ item: id, count: z.number().int().min(1).max(9999) })).optional(),
 });
 export type ContentPack = z.infer<typeof ContentPackSchema>;
 export type ContentPackInput = z.input<typeof ContentPackSchema>;

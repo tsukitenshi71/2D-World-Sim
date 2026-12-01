@@ -1,45 +1,13 @@
 // Browser-side connection to the host: auto-reconnecting WebSocket, a local
-// mirror of the world tiles, and a tiny observable state store for React.
+// mirror of the chunks this client has received, player snapshots and the
+// owning player's private state. Observable for React via subscribe/getState.
 import { ContentRegistry, type RegistryDTO } from '../../../shared/content/registry.ts';
+import type { PlayerPrivate, PlayerView, Action } from '../../../shared/game/game.ts';
+import type { Appearance, MoveInput } from '../../../shared/game/player.ts';
+import { CHUNK_BYTES, TileWorld } from '../../../shared/game/world.ts';
 import {
-  BIN_CHUNKS, BIN_ENTITIES, BIN_WORLD, decodeBinary, type ClientInfo, type ClientMessage, type ServerMessage, type SimStatus,
-  type TileInfo, type WorldEvent, type WorldMeta,
+  BIN_CHUNKS, decodeBinary, type ClientInfo, type ClientMessage, type ServerMessage, type SimStatus, type WorldEvent, type WorldMeta,
 } from '../../../shared/protocol.ts';
-import { CLIENT_LAYERS, CHUNK, WorldGrid, type LayerName } from '../../../shared/world.ts';
-
-/** Latest wildlife snapshot from the host (positions in tiles). */
-export interface FaunaSnapshot {
-  count: number;
-  ids: Uint32Array;
-  x: Float32Array;
-  y: Float32Array;
-  species: Uint8Array;
-  state: Uint8Array;
-  facing: Int8Array;
-  age: Uint8Array;
-}
-
-export function decodeFauna(raw: Uint8Array): FaunaSnapshot {
-  const n = Math.floor(raw.length / 12);
-  const dv = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
-  const s: FaunaSnapshot = {
-    count: n, ids: new Uint32Array(n), x: new Float32Array(n), y: new Float32Array(n),
-    species: new Uint8Array(n), state: new Uint8Array(n), facing: new Int8Array(n), age: new Uint8Array(n),
-  };
-  for (let k = 0; k < n; k++) {
-    const o = k * 12;
-    s.ids[k] = dv.getUint32(o, true);
-    s.x[k] = dv.getUint16(o + 4, true) / 32;
-    s.y[k] = dv.getUint16(o + 6, true) / 32;
-    s.species[k] = dv.getUint8(o + 8);
-    s.state[k] = dv.getUint8(o + 9);
-    s.facing[k] = dv.getInt8(o + 10);
-    s.age[k] = dv.getUint8(o + 11);
-  }
-  return s;
-}
-
-export type FaunaListener = (snap: FaunaSnapshot) => void;
 
 export type ConnStatus = 'connecting' | 'online' | 'offline';
 
@@ -51,50 +19,77 @@ export interface ClientState {
   meta: WorldMeta | null;
   content: RegistryDTO | null;
   sim: SimStatus | null;
+  simAt: number;
   events: WorldEvent[];
   clients: ClientInfo[];
-  canUndo: boolean;
-  canRedo: boolean;
-  tileInfo: TileInfo | null;
+  myId: string | null;
+  me: PlayerPrivate | null;
   loading: string | null;
-  /** Bumps whenever the tile mirror is replaced (new world). */
   worldVersion: number;
   latencyMs: number | null;
   lastNotice: { level: string; message: string; at: number } | null;
-  /** performance.now() when the last sim update arrived (for smooth clock interpolation). */
-  simAt: number;
+}
+
+export interface PlayerSnap {
+  t: number;
+  list: PlayerView[];
 }
 
 type Listener = () => void;
 export type ChunkListener = (chunks: number[]) => void;
 export type EventListener = (e: WorldEvent) => void;
+export type PlayersListener = (snap: PlayerSnap) => void;
 
 async function inflate(data: Uint8Array): Promise<Uint8Array> {
   const stream = new Blob([data as BlobPart]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
+export function storage(): Storage | null {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+/** Stable per-browser character key (so returning players get their character back). */
+export function characterKey(worldId: string): string {
+  const st = storage();
+  const k = `aiworld.key.${worldId}`;
+  let v = st?.getItem(k) ?? st?.getItem('aiworld.key') ?? null;
+  if (!v) {
+    v = `${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`.slice(0, 24);
+    try {
+      st?.setItem('aiworld.key', v);
+    } catch { /* ignore */ }
+  }
+  return v;
+}
+
 export class WorldClient {
   state: ClientState = {
-    conn: 'connecting', clientId: null, role: 'spectator', appVersion: '', meta: null, content: null, sim: null,
-    events: [], clients: [], canUndo: false, canRedo: false, tileInfo: null, loading: null, worldVersion: 0,
-    latencyMs: null, lastNotice: null, simAt: 0,
+    conn: 'connecting', clientId: null, role: 'spectator', appVersion: '', meta: null, content: null, sim: null, simAt: 0,
+    events: [], clients: [], myId: null, me: null, loading: null, worldVersion: 0, latencyMs: null, lastNotice: null,
   };
-  grid: WorldGrid | null = null;
+  world: TileWorld | null = null;
   registry: ContentRegistry | null = null;
-  private ws: WebSocket | null = null;
+  /** chunk ids present in the local mirror */
+  have = new Set<number>();
+  players: PlayerSnap = { t: 0, list: [] };
+  damage = new Map<number, number>();
+  readonly view: 'game' | 'widget' | 'dashboard';
+  readonly offline: boolean;
+  protected ws: WebSocket | null = null;
   private listeners = new Set<Listener>();
   protected chunkListeners = new Set<ChunkListener>();
   protected eventListeners = new Set<EventListener>();
-  protected faunaListeners = new Set<FaunaListener>();
-  fauna: FaunaSnapshot | null = null;
+  protected playerListeners = new Set<PlayersListener>();
   private retry = 0;
   private pingTimer?: number;
   private binQueue: Promise<void> = Promise.resolve();
-  private pendingFauna: ArrayBuffer | null = null;
   private closed = false;
-  readonly view: 'game' | 'widget' | 'dashboard';
-  readonly offline: boolean;
+  private joinReq: { name: string; appearance?: Partial<Appearance> } | null = null;
 
   constructor(view: 'game' | 'widget' | 'dashboard', opts: { offline?: boolean } = {}) {
     this.view = view;
@@ -102,7 +97,6 @@ export class WorldClient {
     if (!this.offline) this.connect();
   }
 
-  // ------------------------------------------------------------ observable
   subscribe = (fn: Listener): (() => void) => {
     this.listeners.add(fn);
     return () => this.listeners.delete(fn);
@@ -115,19 +109,14 @@ export class WorldClient {
     return () => this.chunkListeners.delete(fn);
   }
 
-  onFauna(fn: FaunaListener): () => void {
-    this.faunaListeners.add(fn);
-    return () => this.faunaListeners.delete(fn);
-  }
-
-  protected emitFauna(snap: FaunaSnapshot): void {
-    this.fauna = snap;
-    for (const l of this.faunaListeners) l(snap);
-  }
-
   onEvent(fn: EventListener): () => void {
     this.eventListeners.add(fn);
     return () => this.eventListeners.delete(fn);
+  }
+
+  onPlayers(fn: PlayersListener): () => void {
+    this.playerListeners.add(fn);
+    return () => this.playerListeners.delete(fn);
   }
 
   protected set(patch: Partial<ClientState>): void {
@@ -135,7 +124,39 @@ export class WorldClient {
     for (const l of this.listeners) l();
   }
 
-  // ------------------------------------------------------------ connection
+  protected emitChunks(chunks: number[]): void {
+    for (const l of this.chunkListeners) l(chunks);
+  }
+
+  protected emitPlayers(snap: PlayerSnap): void {
+    this.players = snap;
+    for (const l of this.playerListeners) l(snap);
+  }
+
+  // ------------------------------------------------------------- actions
+  join(name: string, appearance?: Partial<Appearance>): void {
+    this.joinReq = { name, appearance };
+    if (this.state.meta) this.send({ type: 'join', key: characterKey(this.state.meta.id), name, appearance });
+  }
+
+  input(i: MoveInput): void {
+    this.send({ type: 'input', ...i });
+  }
+
+  act(action: Action): void {
+    this.send({ type: 'act', action } as ClientMessage);
+  }
+
+  /** Tell the host which chunks we want (it sends missing ones and keeps them updated). */
+  setView(z: number, chunks: number[]): void {
+    this.send({ type: 'view', z, chunks: chunks.slice(0, 600) });
+  }
+
+  notice(level: string, message: string): void {
+    this.set({ lastNotice: { level, message, at: Date.now() } });
+  }
+
+  // ---------------------------------------------------------- connection
   private connect(): void {
     if (this.closed) return;
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
@@ -146,8 +167,7 @@ export class WorldClient {
     ws.onopen = () => {
       this.retry = 0;
       this.set({ conn: 'online' });
-      const name = localStorage.getItem('aiworld.name') ?? undefined;
-      this.send({ type: 'hello', name: name || undefined, view: this.view });
+      this.send({ type: 'hello', name: storage()?.getItem('aiworld.name') || undefined, view: this.view });
       clearInterval(this.pingTimer);
       this.pingTimer = window.setInterval(() => this.send({ type: 'ping', t: performance.now() }), 5000);
     };
@@ -155,30 +175,14 @@ export class WorldClient {
       if (typeof ev.data === 'string') this.onMessage(JSON.parse(ev.data) as ServerMessage);
       else {
         const buf = ev.data as ArrayBuffer;
-        if (new Uint8Array(buf, 0, 1)[0] === BIN_ENTITIES) {
-          // Wildlife snapshots supersede each other: keep only the newest so slow devices never build a backlog.
-          const queued = this.pendingFauna !== null;
-          this.pendingFauna = buf;
-          if (!queued) {
-            this.binQueue = this.binQueue
-              .then(() => {
-                const b = this.pendingFauna;
-                this.pendingFauna = null;
-                return b ? this.onBinary(b) : undefined;
-              })
-              .catch((e) => console.error(e));
-          }
-          return;
-        }
         this.binQueue = this.binQueue.then(() => this.onBinary(buf)).catch((e) => console.error(e));
       }
     };
     ws.onclose = () => {
       clearInterval(this.pingTimer);
       if (this.closed) return;
-      this.set({ conn: this.retry > 1 ? 'offline' : 'connecting' });
-      const delay = Math.min(8000, 500 * 2 ** this.retry++);
-      setTimeout(() => this.connect(), delay);
+      this.set({ conn: this.retry > 1 ? 'offline' : 'connecting', myId: null });
+      setTimeout(() => this.connect(), Math.min(8000, 500 * 2 ** this.retry++));
     };
     ws.onerror = () => ws.close();
   }
@@ -192,14 +196,38 @@ export class WorldClient {
     if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(msg));
   }
 
+  protected installWorld(meta: WorldMeta, content: RegistryDTO): void {
+    const sameContent = JSON.stringify(content) === JSON.stringify(this.state.content);
+    if (!this.registry || !sameContent) this.registry = ContentRegistry.fromDTO(content);
+    if (!this.world || this.state.meta?.id !== meta.id || this.world.width !== meta.width) {
+      this.world = new TileWorld(meta.width, meta.height, meta.levels);
+      this.have.clear();
+    } else {
+      this.have.clear(); // the host resends everything after a world message
+    }
+    this.set({ meta, content, worldVersion: this.state.worldVersion + 1, loading: null, myId: null, me: null });
+  }
+
   private onMessage(m: ServerMessage): void {
     switch (m.type) {
       case 'hello':
         this.set({ clientId: m.clientId, role: m.role, appVersion: m.appVersion });
         break;
       case 'world':
-        if (!this.registry || JSON.stringify(m.content) !== JSON.stringify(this.state.content)) this.registry = ContentRegistry.fromDTO(m.content);
-        this.set({ meta: m.meta, content: m.content, loading: m.meta.id === this.state.meta?.id ? this.state.loading : 'Receiving world…' });
+        this.installWorld(m.meta, m.content);
+        if (this.joinReq && this.view === 'game') this.join(this.joinReq.name, this.joinReq.appearance);
+        break;
+      case 'you':
+        this.set({ myId: m.playerId });
+        break;
+      case 'me':
+        this.set({ me: m.me });
+        break;
+      case 'players':
+        this.emitPlayers({ t: performance.now(), list: m.list });
+        break;
+      case 'damage':
+        this.damage = new Map(m.list);
         break;
       case 'sim':
         if (this.state.meta) this.state.meta.tick = m.sim.tick;
@@ -215,14 +243,11 @@ export class WorldClient {
       case 'presence':
         this.set({ clients: m.clients });
         break;
-      case 'tileInfo':
-        this.set({ tileInfo: m.info });
-        break;
-      case 'undoState':
-        this.set({ canUndo: m.canUndo, canRedo: m.canRedo });
+      case 'result':
+        if (!m.ok && m.error) this.notice('warn', m.error);
         break;
       case 'notice':
-        this.set({ lastNotice: { level: m.level, message: m.message, at: Date.now() } });
+        this.notice(m.level, m.message);
         break;
       case 'worldLoading':
         this.set({ loading: m.message });
@@ -235,24 +260,14 @@ export class WorldClient {
 
   private async onBinary(buf: ArrayBuffer): Promise<void> {
     const { kind, header, payload } = decodeBinary(buf);
+    if (kind !== BIN_CHUNKS || !this.world || header.worldId !== this.state.meta?.id) return;
     const raw = await inflate(payload);
-    if (kind === BIN_WORLD) {
-      const n = header.width * header.height;
-      const layers: Partial<Record<LayerName, Uint8Array>> = {};
-      (header.layers as LayerName[]).forEach((l, k) => (layers[l] = raw.slice(k * n, (k + 1) * n)));
-      this.grid = new WorldGrid(header.width, header.height, layers);
-      this.set({ worldVersion: this.state.worldVersion + 1, loading: null });
-    } else if (kind === BIN_ENTITIES) {
-      if (header.worldId !== this.state.meta?.id) return;
-      this.emitFauna(decodeFauna(raw));
-    } else if (kind === BIN_CHUNKS) {
-      const grid = this.grid;
-      if (!grid || header.worldId !== this.state.meta?.id) return;
-      const per = CHUNK * CHUNK * CLIENT_LAYERS.length;
-      const chunks = header.chunks as number[];
-      chunks.forEach((c, k) => grid.unpackChunk(c % grid.chunksX, Math.floor(c / grid.chunksX), raw.subarray(k * per, (k + 1) * per), CLIENT_LAYERS));
-      for (const l of this.chunkListeners) l(chunks);
-    }
+    const chunks = header.chunks as number[];
+    chunks.forEach((c, k) => {
+      this.world!.unpackChunk(c, raw.subarray(k * CHUNK_BYTES, (k + 1) * CHUNK_BYTES));
+      this.have.add(c);
+    });
+    this.emitChunks(chunks);
   }
 }
 

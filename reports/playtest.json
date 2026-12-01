@@ -1,5 +1,5 @@
 {
- "when": "2026-12-01T18:43:04.125Z",
+ "when": "2026-12-01T18:48:56.185Z",
  "results": [
   {
    "name": "keyboard movement",
@@ -9,7 +9,7 @@
   {
    "name": "chop tree gives wood",
    "ok": true,
-   "info": "{\"ok\":true,\"before\":0,\"after\":4}"
+   "info": "{\"ok\":true,\"before\":0,\"after\":5}"
   },
   {
    "name": "dig block",
@@ -24,12 +24,12 @@
   {
    "name": "craft sticks",
    "ok": true,
-   "info": "{\"sticks\":4,\"bench\":1}"
+   "info": "{\"sticks\":3,\"bench\":1}"
   },
   {
    "name": "craft workbench",
    "ok": true,
-   "info": "{\"sticks\":4,\"bench\":1}"
+   "info": "{\"sticks\":3,\"bench\":1}"
   },
   {
    "name": "workbench station crafting",
@@ -44,7 +44,7 @@
   {
    "name": "taming by feeding",
    "ok": true,
-   "info": "{\"tamed\":true,\"name\":\"Ash\",\"trust\":3}"
+   "info": "{\"tamed\":true,\"name\":\"Bramble\",\"trust\":3}"
   },
   {
    "name": "melee combat kills a raptor",
@@ -59,12 +59,12 @@
   {
    "name": "save and load",
    "ok": true,
-   "info": "{\"ok\":true,\"wood\":true,\"creatures\":131,\"npcs\":37}"
+   "info": "{\"ok\":true,\"wood\":true,\"creatures\":129,\"npcs\":37}"
   },
   {
    "name": "frame rate (software GPU)",
    "ok": true,
-   "info": "{\"blocks\":1833,\"decor\":596,\"sprites\":134,\"ms\":18.29999999998836,\"fps\":37,\"creatures\":131,\"mode\":\"adventure\",\"day\":\"1.55\"}"
+   "info": "{\"blocks\":1833,\"decor\":579,\"sprites\":135,\"ms\":30.099999999976717,\"fps\":39,\"creatures\":129,\"mode\":\"adventure\",\"day\":\"1.55\"}"
   },
   {
    "name": "no page errors",

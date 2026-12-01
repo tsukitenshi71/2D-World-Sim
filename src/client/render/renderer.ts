@@ -264,12 +264,18 @@ export class Renderer {
     this.stats.ms = performance.now() - t0;
   }
 
+  /** True when terrain or a tall plant in front covers the sprite's upper body on screen. */
   occluded(world: World, x: number, y: number, z: number, zCap: number) {
-    for (let k = 1; k <= 4; k++) {
-      const zz = Math.floor(z) + 1 + Math.floor((k - 1) / 2);
-      if (zz >= zCap) return false;
-      const ix = Math.floor(x + k * 0.5), iy = Math.floor(y + k * 0.5);
-      if (world.solid(ix, iy, zz) || world.solid(ix, iy, zz + 1)) return true;
+    const fx = Math.floor(x), fy = Math.floor(y);
+    for (let d = 1; d <= 26; d++) for (let dx = 0; dx <= d; dx++) {
+      const dy = d - dx;
+      if (Math.abs(dx - dy) > 1) continue;
+      const cx = fx + dx, cy = fy + dy;
+      if (!world.inside(cx, cy)) continue;
+      let top = Math.min(world.top[world.col(cx, cy)], zCap - 1);
+      const dec = world.decorAt(cx, cy, top + 1);
+      if (dec && DECOR[dec].tall) top += 3;
+      if (top + 1 > z + 0.9 + d / 2) return true;
     }
     return false;
   }

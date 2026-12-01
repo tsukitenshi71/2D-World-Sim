@@ -196,12 +196,19 @@ export function generateWorld(o: GenOptions): World {
   // volcano crater lava + lava flows
   for (const v of volcanoes) {
     const cx = Math.round(v.x), cy = Math.round(v.y);
-    const rim = hInt[cy * W + cx] + 3;
-    for (let dy = -6; dy <= 6; dy++) for (let dx = -6; dx <= 6; dx++) {
+    // lava fills the crater only up to just below its lowest rim column (never floats above the walls)
+    let rimLow = 1e9;
+    for (let a = 0; a < 32; a++) {
+      const rx = Math.round(cx + Math.cos(a / 32 * Math.PI * 2) * v.r * 0.27), ry = Math.round(cy + Math.sin(a / 32 * Math.PI * 2) * v.r * 0.27);
+      if (w.inside(rx, ry)) rimLow = Math.min(rimLow, hInt[ry * W + rx]);
+    }
+    const lavaTop = rimLow - 1;
+    const rim = rimLow;
+    for (let dy = -7; dy <= 7; dy++) for (let dx = -7; dx <= 7; dx++) {
       const x = cx + dx, y = cy + dy; if (!w.inside(x, y)) continue;
       const j = y * W + x;
-      if (Math.hypot(dx, dy) < v.r * 0.2 && hInt[j] < rim) {
-        for (let z = hInt[j] + 1; z < rim - 1; z++) w.setRaw(x, y, z, g.lava);
+      if (Math.hypot(dx, dy) < v.r * 0.24 && hInt[j] < lavaTop) {
+        for (let z = hInt[j] + 1; z <= lavaTop; z++) w.setRaw(x, y, z, g.lava);
         isLava[j] = 1;
       }
     }
@@ -436,6 +443,7 @@ function findSpawn(w: World, rng: Rng): [number, number, number] {
     if (b !== 'grassland' && b !== 'jungle' && b !== 'forest') continue;
     const z = w.groundAt(x, y);
     if (w.liquid(x, y, z + 1)) continue;
+    if (w.meta.pois.some((q) => q.kind === 'volcano' && Math.hypot(q.x - x, q.y - y) < 40)) continue;
     let flat = 0, waterNear = 0, jungle = 0;
     for (let dy = -5; dy <= 5; dy++) for (let dx = -5; dx <= 5; dx++) {
       if (!w.inside(x + dx, y + dy)) continue;
@@ -444,7 +452,13 @@ function findSpawn(w: World, rng: Rng): [number, number, number] {
       else if (Math.abs(w.groundAt(x + dx, y + dy) - z) <= 1) flat++;
       if (w.biomeAt(x + dx, y + dy) === 'jungle') jungle++;
     }
-    const sc = flat + Math.min(waterNear, 12) * 2 + jungle * 0.3 - Math.hypot(x - w.W / 2, y - w.D / 2) * 0.3;
+    // keep the view open: penalise terrain in front of the camera (+x+y) that would hide the camp
+    let wall = 0;
+    for (let d = 1; d <= 20; d++) for (let dx = Math.max(0, Math.floor(d / 2) - 2); dx <= Math.min(d, Math.ceil(d / 2) + 2); dx++) {
+      const h = w.surface(x + dx, y + d - dx);
+      if (h > z + 1 + d / 2) wall++;
+    }
+    const sc = flat + Math.min(waterNear, 12) * 2 + jungle * 0.3 - Math.hypot(x - w.W / 2, y - w.D / 2) * 0.3 - wall * 3;
     if (sc > bs) { bs = sc; best = [x, y, z + 1]; }
   }
   return best;

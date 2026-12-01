@@ -6,6 +6,7 @@
 | World | Rivers with waterfalls, lakes with banks, lava flows, liquid flow on digging | 🟡 |
 | World | Plant growth/regrowth, crops, grazing depletion, clans deplete forests | 🟡 |
 | Visual | Iso blocks w/ bevels, grass lips, edge blending, AO, foam, animated water/lava, sway, light map, sunset, night, rain/storm/snow/fog, cut-away | ✅ screenshots |
+| Visual | Equipment shows on characters (hide / bone+scale / bronze sets), long-range silhouette when hidden | ✅ screenshots |
 | Player | Move/run/jump/swim/ladders/glide, dodge, mining tiers, placing, inventory/equipment, hotbar, durability | ✅ |
 | Survival | Hunger, thirst, warmth, stamina, food buffs, campfire warmth, beds/spawn, sleep skip | 🟡 |
 | Crafting | 70+ recipes, stations (campfire, workbench, kiln, drying rack, loom), quality, era gates, specialization gates | ✅ |

@@ -1,0 +1,12 @@
+spritekiln: 1
+name: armor_bone
+extends: ../survivor/survivor.yaml
+remove: [parts.headband]
+brief:
+  summary: the survivor in a bone helm with horns and a teal dino-scale vest
+  head: a pale bone helm with a crest, face open
+use:
+  - {kit: helmet, at: head, with: {size: 1.12, crest: 0.14, nasal: false, trim: false}, materials: {steel: bone, gold: bone, plume: band}}
+materials:
+  cloth: {ramp: teal}
+  bone: {ramp: bone}

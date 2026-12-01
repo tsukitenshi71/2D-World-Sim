@@ -1,0 +1,13 @@
+spritekiln: 1
+name: armor_bronze
+extends: ../survivor/survivor.yaml
+remove: [parts.headband]
+brief:
+  summary: the survivor in a crested bronze helm and a bronze cuirass over a red tunic
+  head: a bronze helm with a red plume, open face with a nasal
+use:
+  - {kit: helmet, at: head, with: {size: 1.12, crest: 0.16}, materials: {steel: bronze, gold: bronze, plume: band}}
+materials:
+  cloth: {ramp: bronze}
+  band: {ramp: ochre}
+  bronze: {ramp: bronze}

@@ -477,7 +477,13 @@ function setBar(id: string, v: number, max: number) {
   (e.firstElementChild as HTMLElement).style.width = `${Math.max(0, Math.min(100, (v / max) * 100))}%`;
   const t = `${Math.ceil(v)}/${max}`; const b = e.lastElementChild as HTMLElement; if (b.textContent !== t) b.textContent = t;
 }
-export function spriteFor(p: Player) { return ['survivor', 'survivor_b', 'survivor_c'][p.look?.outfit ?? 0] ?? 'survivor'; }
+export function spriteFor(p: Player) {
+  // visible equipment: armour tiers replace the outfit
+  const body = p.equip?.body?.id ?? '', head = p.equip?.head?.id ?? '';
+  if (/bronze|copper/.test(body) || /bronze|copper/.test(head)) return 'armor_bronze';
+  if (/scale|bone/.test(body) || /bone/.test(head)) return 'armor_bone';
+  return ['survivor', 'survivor_b', 'survivor_c'][p.look?.outfit ?? 0] ?? 'survivor';
+}
 function jobIcon(j: string) { return ({ farmer: '🌾', gatherer: '🪵', hunter: '🏹', builder: '🔨', crafter: '⚒', soldier: '⚔', scholar: '📜', trader: '⚖', tamer: '🦖', child: '🧒', elder: '👴' } as Record<string, string>)[j] ?? '•'; }
 
 const HELP = `<div class="cols"><div class="card"><h3>Controls</h3>

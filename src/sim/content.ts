@@ -171,7 +171,7 @@ export const did = (n: string) => { const d = decorByName.get(n); if (!d) throw 
 
 // ------------------------------------------------------------------ items
 const M = (id: string, name: string, o: Partial<ItemDef> = {}) => I(id, name, 'material', o);
-for (const b of BLOCKS) if (b.id > 0 && !b.liquid && b.drops.some((d) => d[0] === b.name)) I(b.name, b.label, 'block', { places: { block: b.name }, icon: 'blk_' + b.name });
+for (const b of BLOCKS) if (b.id > 0 && !b.liquid && b.drops.some((d) => d[0] === b.name)) I(b.name, b.label, 'block', { places: { block: b.name } });
 M('wood', 'Wood'); M('stick', 'Stick'); M('fiber', 'Plant Fiber'); M('flint', 'Flint');
 M('clay_lump', 'Clay'); M('vine', 'Vine'); M('resin', 'Resin'); M('fern_frond', 'Fern Frond'); M('reed', 'Reed');
 M('petals', 'Petals'); M('moss', 'Moss'); M('bone', 'Bone'); M('hide', 'Hide'); M('leather', 'Leather', { rarity: 'uncommon' });

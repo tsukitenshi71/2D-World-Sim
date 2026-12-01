@@ -22,7 +22,7 @@ export async function loadAtlas(into: Atlas, base: string, name: string) {
 
 export async function loadAll(base = 'assets'): Promise<Atlas> {
   const at = new Atlas();
-  const names = ['terrain', 'flora', 'props', 'creatures', 'characters', 'icons', 'fx'];
+  const names = ['terrain', 'flora', 'props', 'creatures', 'characters', 'icons'];
   await Promise.all(names.map((n) => loadAtlas(at, base, n).catch((e) => console.warn('atlas missing', n, e.message))));
   return at;
 }

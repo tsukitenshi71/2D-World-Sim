@@ -1,7 +1,7 @@
 // Creature AI: utility scoring picks a goal every ~0.5 s (staggered), a small FSM executes it.
 // Same rules for wild, tamed and civilisation-owned animals. Distant creatures use a cheap LOD update.
 import type { Game, Player } from './game.ts';
-import { SPECIES, speciesById, type Species, type Temper } from './species.ts';
+import { SPECIES, speciesById, DEFAULT_PRIORITIES, type Species, type Temper } from './species.ts';
 import { DECOR, BLOCKS } from './content.ts';
 import type { Biome } from './world.ts';
 
@@ -132,61 +132,69 @@ function decide(g: Game, c: Creature, players: Player[]) {
   const sense = c.sp.sense * (c.genes.trait === 'keen' ? 1.4 : 1) * (g.daylight() < 0.2 ? 0.7 : 1);
   const sense2 = sense * sense;
   const tm = temper(c);
-  // --- tamed creatures obey orders, defend their owner
-  if (c.tamedBy) {
-    const owner = g.players.get(c.tamedBy);
-    const threat = g.creatures.find((o) => o.hp > 0 && !o.tamedBy && o !== c && (o.state === 'attack' || o.state === 'hunt') && dist2(o, c) < sense2);
-    if (threat && (c.order === 'guard' || c.order === 'follow') && c.sp.dmg >= 6) { c.state = 'attack'; c.target = threat.id; return; }
-    if (c.hunger < 30) { if (forage(g, c)) return; }
-    if (c.order === 'stay') { c.state = 'stay'; return; }
-    if (c.order === 'guard' || c.order === 'work') { c.state = dist2(c, { x: c.home[0], y: c.home[1] }) > 36 ? 'return' : 'wander'; c.goal = [c.home[0] + (g.rng.next() - 0.5) * 8, c.home[1] + (g.rng.next() - 0.5) * 8]; return; }
-    if (owner) { c.state = dist2(c, owner) > 6 ? 'follow' : 'idle'; c.target = owner.id; return; }
-  }
-  // --- threats
-  let threat: { x: number; y: number } | null = null, threatD = 1e9;
-  for (const p of players) { const d = dist2(p, c); if (d < sense2 && d < threatD) { threat = p; threatD = d; } }
-  const predator = g.creatures.find((o) => o.hp > 0 && o !== c && o.sp.prey?.includes(c.sp.id) && dist2(o, c) < sense2);
-  const hurtRecently = c.hurt > 0 || (c.lastHurtBy && g.t - c.animT < 8);
-  if (predator && (tm === 'skittish' || tm === 'passive' || c.age < c.sp.adultDays)) { fleeFrom(c, predator); return; }
-  if (threat) {
-    const p = threat as Player;
-    if (tm === 'aggressive' || (tm === 'territorial' && threatD < sense2 * 0.35) || ((tm === 'defensive' || tm === 'territorial') && (hurtRecently || herdUnderAttack(g, c)))) {
-      if (c.hp < c.maxHp * 0.2 && !c.sp.boss) { fleeFrom(c, p); return; }
-      c.state = 'attack'; c.target = p.id; return;
-    }
-    if (tm === 'skittish' && threatD < sense2 * 0.6) { fleeFrom(c, p); return; }
-    if (hurtRecently) { fleeFrom(c, p); return; }
-  }
-  // --- predators hunt prey when hungry
-  if (c.sp.prey && c.hunger < 70) {
-    let best: Creature | null = null, bd = sense2 * 2;
-    for (const o of g.creatures) if (o.hp > 0 && c.sp.prey.includes(o.sp.id) && !o.tamedBy) { const d = dist2(o, c); if (d < bd) { bd = d; best = o; } }
-    if (best) { c.state = 'attack'; c.target = best.id; return; }
-  }
-  // --- needs
-  const night = g.daylight() < 0.15;
-  if (c.thirst < 40) { if (seekWater(g, c)) return; }
-  if (c.hunger < 55) { if (forage(g, c)) return; }
-  if (night && !c.sp.night && c.energy < 100) { c.state = 'sleep'; return; }
-  // --- reproduce (wild populations regulate themselves)
-  if (c.age > c.sp.adultDays && c.hunger > 60 && c.breedCd <= 0 && c.sp.litter[1] > 0) {
-    const mate = g.creatures.find((o) => o !== c && o.hp > 0 && o.sp === c.sp && o.sex !== c.sex && o.age > o.sp.adultDays && o.breedCd <= 0 && dist2(o, c) < 25);
-    const localPop = g.creatures.filter((o) => o.hp > 0 && o.sp === c.sp && dist2(o, c) < 900).length;
-    if (mate && localPop < c.sp.groupSize[1] * 2 && g.rng.chance(0.05)) { breed(g, c, mate); return; }
-  }
-  // --- herd cohesion
-  if (isSocial(c) && !c.leader) {
-    const leader = g.creatures.find((o) => o.herd === c.herd && o.leader && o.hp > 0);
-    if (leader && dist2(leader, c) > 25) { c.state = 'herd'; c.goal = [leader.x + (g.rng.next() - 0.5) * 3, leader.y + (g.rng.next() - 0.5) * 3]; return; }
-    if (!leader) c.leader = true;
-  }
-  if (g.rng.chance(0.4)) { c.state = 'idle'; c.goal = null; return; }
-  c.state = 'wander';
-  const r = 6;
-  c.goal = [c.x + (g.rng.next() - 0.5) * r * 2, c.y + (g.rng.next() - 0.5) * r * 2];
-  if (c.lair && dist2(c, { x: c.lair[0], y: c.lair[1] }) > 15 * 15) c.goal = [c.lair[0], c.lair[1]];
+  const steps: Record<string, () => boolean> = {
+    // tamed creatures obey orders and defend their owner
+    orders: () => {
+      if (!c.tamedBy) return false;
+      const owner = g.players.get(c.tamedBy);
+      const threat = g.creatures.find((o) => o.hp > 0 && !o.tamedBy && o !== c && (o.state === 'attack' || o.state === 'hunt') && dist2(o, c) < sense2);
+      if (threat && (c.order === 'guard' || c.order === 'follow') && c.sp.dmg >= 6) { c.state = 'attack'; c.target = threat.id; return true; }
+      if (c.hunger < 30 && forage(g, c)) return true;
+      if (c.order === 'stay') { c.state = 'stay'; return true; }
+      if (c.order === 'guard' || c.order === 'work') { c.state = dist2(c, { x: c.home[0], y: c.home[1] }) > 36 ? 'return' : 'wander'; c.goal = [c.home[0] + (g.rng.next() - 0.5) * 8, c.home[1] + (g.rng.next() - 0.5) * 8]; return true; }
+      if (owner) { c.state = dist2(c, owner) > 6 ? 'follow' : 'idle'; c.target = owner.id; return true; }
+      return false;
+    },
+    threat: () => {
+      if (c.tamedBy) return false;
+      let threat: Player | null = null, threatD = 1e9;
+      for (const p of players) { const d = dist2(p, c); if (d < sense2 && d < threatD) { threat = p; threatD = d; } }
+      const predator = g.creatures.find((o) => o.hp > 0 && o !== c && o.sp.prey?.includes(c.sp.id) && dist2(o, c) < sense2);
+      const hurtRecently = c.hurt > 0 || (c.lastHurtBy && g.t - c.animT < 8);
+      if (predator && (tm === 'skittish' || tm === 'passive' || c.age < c.sp.adultDays)) { fleeFrom(c, predator); return true; }
+      if (!threat) return false;
+      if (tm === 'aggressive' || (tm === 'territorial' && threatD < sense2 * 0.35) || ((tm === 'defensive' || tm === 'territorial') && (hurtRecently || herdUnderAttack(g, c)))) {
+        if (c.hp < c.maxHp * 0.2 && !c.sp.boss) { fleeFrom(c, threat); return true; }
+        c.state = 'attack'; c.target = threat.id; return true;
+      }
+      if (tm === 'skittish' && threatD < sense2 * 0.6) { fleeFrom(c, threat); return true; }
+      if (hurtRecently) { fleeFrom(c, threat); return true; }
+      return false;
+    },
+    hunt: () => {
+      if (!c.sp.prey || c.hunger >= 70 || c.tamedBy) return false;
+      let best: Creature | null = null, bd = sense2 * 2;
+      for (const o of g.creatures) if (o.hp > 0 && c.sp.prey.includes(o.sp.id) && !o.tamedBy) { const d = dist2(o, c); if (d < bd) { bd = d; best = o; } }
+      if (best) { c.state = 'attack'; c.target = best.id; return true; }
+      return false;
+    },
+    thirst: () => c.thirst < 40 && seekWater(g, c),
+    hunger: () => c.hunger < 55 && forage(g, c),
+    sleep: () => { if (g.daylight() < 0.15 && !c.sp.night && c.energy < 100) { c.state = 'sleep'; return true; } return false; },
+    breed: () => {
+      if (!(c.age > c.sp.adultDays && c.hunger > 60 && c.breedCd <= 0 && c.sp.litter[1] > 0)) return false;
+      const mate = g.creatures.find((o) => o !== c && o.hp > 0 && o.sp === c.sp && o.sex !== c.sex && o.age > o.sp.adultDays && o.breedCd <= 0 && dist2(o, c) < 25);
+      const localPop = g.creatures.filter((o) => o.hp > 0 && o.sp === c.sp && dist2(o, c) < 900).length;
+      if (mate && localPop < c.sp.groupSize[1] * 2 && g.rng.chance(0.05)) { breed(g, c, mate); return true; }
+      return false;
+    },
+    herd: () => {
+      if (!isSocial(c) || c.leader) return false;
+      const leader = g.creatures.find((o) => o.herd === c.herd && o.leader && o.hp > 0);
+      if (!leader) { c.leader = true; return false; }
+      if (dist2(leader, c) > 25) { c.state = 'herd'; c.goal = [leader.x + (g.rng.next() - 0.5) * 3, leader.y + (g.rng.next() - 0.5) * 3]; return true; }
+      return false;
+    },
+    wander: () => {
+      if (g.rng.chance(0.4)) { c.state = 'idle'; c.goal = null; return true; }
+      c.state = 'wander';
+      c.goal = [c.x + (g.rng.next() - 0.5) * 12, c.y + (g.rng.next() - 0.5) * 12];
+      if (c.lair && dist2(c, { x: c.lair[0], y: c.lair[1] }) > 15 * 15) c.goal = [c.lair[0], c.lair[1]];
+      return true;
+    },
+  };
+  for (const step of c.sp.priorities ?? DEFAULT_PRIORITIES) if (steps[step]?.()) return;
 }
-
 
 function herdUnderAttack(g: Game, c: Creature) {
   return g.creatures.some((o) => o.herd === c.herd && o !== c && o.hurt > 0 && dist2(o, c) < 100);

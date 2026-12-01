@@ -10,6 +10,7 @@
     "build": "vite build",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "node --disable-warning=ExperimentalWarning --test --test-reporter=spec tests/*.test.ts",
+    "playtest": "node tools/playtest.mjs && node tools/mptest.mjs",
     "server": "node --disable-warning=ExperimentalWarning src/server/main.ts",
     "start": "npm run build && node --disable-warning=ExperimentalWarning src/server/main.ts --open",
     "art": "python3 art/build_all.py",

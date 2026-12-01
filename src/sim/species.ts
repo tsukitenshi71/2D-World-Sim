@@ -20,7 +20,11 @@ export interface Species {
   drops: Drop[]; xp: number; boss?: boolean; legendary?: boolean;
   sense: number;  // detection radius (tiles)
   lore: string;
+  priorities?: Behavior[]; // utility/behaviour-tree selector order (Content Studio editable)
+  sprite_pack?: string;
 }
+export type Behavior = 'orders' | 'threat' | 'hunt' | 'thirst' | 'hunger' | 'sleep' | 'breed' | 'herd' | 'wander';
+export const DEFAULT_PRIORITIES: Behavior[] = ['orders', 'threat', 'hunt', 'thirst', 'hunger', 'sleep', 'breed', 'herd', 'wander'];
 
 export const SPECIES: Species[] = [
   { id: 'compy', name: 'Skitterjaw', sprite: 'compy', size: 0.25, hp: 12, speed: 4.2, dmg: 2, reach: 0.8, atkMs: 600, diet: 'carnivore', temper: 'skittish', social: 'flock', groupSize: [4, 8],
@@ -58,3 +62,4 @@ export const SPECIES: Species[] = [
 ];
 
 export const speciesById = new Map(SPECIES.map((s) => [s.id, s]));
+export function registerSpecies(sp: Species) { const i = SPECIES.findIndex((x) => x.id === sp.id); if (i >= 0) SPECIES[i] = sp; else SPECIES.push(sp); speciesById.set(sp.id, sp); }

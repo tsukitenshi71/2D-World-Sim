@@ -5,6 +5,7 @@ import { Fx } from './render/fx.ts';
 import { Audio } from './audio.ts';
 import { Hud, h, spriteFor } from './ui/hud.ts';
 import { LocalSession, RemoteSession, listSaves, type Session } from './session.ts';
+import { applyPacks } from './packs.ts';
 import { BLOCKS, DECOR, ITEMS, item, bid, did } from '../sim/content.ts';
 import { speciesById, SPECIES } from '../sim/species.ts';
 import { spawnCreature } from '../sim/creatures.ts';
@@ -35,6 +36,7 @@ function autoZoom() { return Math.max(1, Math.min(4, Math.round(Math.min(innerWi
 
 async function boot() {
   atlas = await loadAll();
+  await applyPacks(atlas);
   renderer = new Renderer(canvas, atlas);
   resize();
   addEventListener('resize', resize);

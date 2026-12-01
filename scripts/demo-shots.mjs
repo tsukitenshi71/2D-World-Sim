@@ -41,11 +41,12 @@ const r = await p.evaluate(async () => {
   }
   if (tree) {
     me.x = tree.x + 0.5; me.y = tree.y + 1.5; view.me.x = me.x; view.me.y = me.y;
-    me.selected = me.inventory.findIndex((s) => s && reg.items[s.item].id === 'copper_axe');
+    me.selected = me.inventory.findIndex((s) => s && reg.items[s.item].id === 'stone_axe');
     for (let k = 0; k < 12 && w.block[w.idx(tree.x, tree.y, 0)]; k++) { g.now += 500; g.act(me.id, { type: 'use', x: tree.x, y: tree.y }); }
     out.treeChopped = !w.block[w.idx(tree.x, tree.y, 0)];
   }
   // place a workbench and a torch next to the player
+  g.now += 1000;
   me.selected = me.inventory.findIndex((s) => s && reg.items[s.item].id === 'workbench');
   out.bench = g.act(me.id, { type: 'use', x: Math.floor(me.x) + 1, y: Math.floor(me.y) }).ok;
   me.selected = me.inventory.findIndex((s) => s && reg.items[s.item].id === 'torch');

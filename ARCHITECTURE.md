@@ -59,6 +59,24 @@ against the server position for the acknowledged input sequence.
 `worlds`, `chunks` (cx = chunk id), `snapshots` + `snapshot_chunks`, `world_players`, `events`, `settings` (active world,
 biome maps, clean-shutdown flag). Exports are gzipped JSON `.aiworld` (format v2) including characters and history.
 
+## Living world, realm and eras
+- `shared/game/creatures.ts` — `CreatureSystem`, owned by `Game` and stepped with physics (30 Hz). Spawns around players
+  (by era, biome, level, water, time of day, population caps), thinks every ~0.3–0.6 s per creature (utility-scored states by
+  role/temper/diet/prey), moves with tile collision, attacks players (armour-reduced) and prey. Creatures farther than 72 tiles
+  from any player are frozen; wildlife beyond 80 tiles despawns. Bosses and war beasts persist in the world's entity blob.
+  Wire format: `creatures` message with flat 6-number groups, only for chunks the client subscribed to.
+- `shared/sim/realm.ts` — `Realm`: pure, seeded state machine. Factions (index 0 = players' alliance, 1–4 = rivals), daily
+  economy, rival utility AI every 4 days (personality weights × needs × war urgency), projects with rising costs and stone-age
+  caps, war phase with daily battles, outcome → maintenance → next era / reset.
+- `shared/sim/director.ts` — binds a `Game` to a `Realm` (implements `RealmLink`): places the Alliance Hearth, picks rival
+  camps, feeds day ticks, routes deposits/orders/war-beast kills, sends war beasts during the war. Used by both the host and
+  the offline demo.
+- Host (`server/host.ts`): realm view broadcast as `realm` messages; world paused during maintenance; `eraTransition()`
+  generates the next world (`params.era`), carries characters over on victory, starts everyone fresh on defeat.
+  `POST /api/admin/realm {cmd: "war" | "end-maintenance"}` for testing.
+- Generation: `params.era` selects the continent mask (`continentMask` in `gen.ts`); biome features and floors can be
+  era-specific (`eras` on features, `eraFloors` on biomes).
+
 ## AI plan (no runtime language models)
 A shared, data-driven AI framework arrives in Milestone 2: sensors → blackboard/memory → utility selection of goals →
 behaviour trees / GOAP plans → actions executed through the same validated `Game` actions players use. Decision traces

@@ -1439,6 +1439,205 @@ export function paintItemIcon(it: ItemDef, blockArt?: HTMLCanvasElement | null):
       ctx.ellipse(16, 10, 2, 3, 0, 0, Math.PI * 2);
       ctx.fill();
       break;
+    case 'spear':
+      ctx.save();
+      ctx.translate(16, 16);
+      ctx.rotate(-Math.PI / 4);
+      ctx.fillStyle = css(wood);
+      ctx.fillRect(-1.5, -6, 3, 21);
+      ctx.fillStyle = css(shade(wood, 0.6));
+      ctx.fillRect(0.5, -6, 1, 21);
+      ctx.fillStyle = css(col);
+      ctx.beginPath();
+      ctx.moveTo(0, -15);
+      ctx.lineTo(4, -6);
+      ctx.lineTo(-4, -6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.45)';
+      ctx.fillRect(-1, -12, 1, 5);
+      ctx.fillStyle = '#c9b98a';
+      ctx.fillRect(-2, -6, 4, 2);
+      ctx.restore();
+      break;
+    case 'knife':
+      ctx.save();
+      ctx.translate(16, 16);
+      ctx.rotate(-Math.PI / 4);
+      ctx.fillStyle = css(shade(wood, 0.8));
+      ctx.fillRect(-2, 3, 4, 10);
+      ctx.fillStyle = css(col);
+      ctx.beginPath();
+      ctx.moveTo(-3, 3);
+      ctx.lineTo(3, 3);
+      ctx.quadraticCurveTo(3, -8, 0, -13);
+      ctx.quadraticCurveTo(-3, -6, -3, 3);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.45)';
+      ctx.fillRect(-1, -8, 1, 9);
+      ctx.restore();
+      break;
+    case 'club':
+      ctx.save();
+      ctx.translate(16, 16);
+      ctx.rotate(-Math.PI / 4);
+      ctx.fillStyle = css(shade(col, 0.8));
+      ctx.fillRect(-2, 0, 4, 14);
+      ctx.fillStyle = css(col);
+      ctx.beginPath();
+      ctx.ellipse(0, -6, 6, 9, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = css(shade(col, 0.65));
+      for (let k = 0; k < 4; k++) ctx.fillRect(-5 + (k % 2) * 8, -11 + k * 3, 2, 2);
+      ctx.fillStyle = 'rgba(255,255,255,0.35)';
+      ctx.fillRect(-3, -12, 2, 8);
+      ctx.restore();
+      break;
+    case 'armor': {
+      ctx.fillStyle = css(col);
+      ctx.beginPath();
+      ctx.moveTo(9, 6);
+      ctx.lineTo(13, 4);
+      ctx.quadraticCurveTo(16, 8, 19, 4);
+      ctx.lineTo(23, 6);
+      ctx.lineTo(27, 12);
+      ctx.lineTo(23, 14);
+      ctx.lineTo(23, 27);
+      ctx.lineTo(9, 27);
+      ctx.lineTo(9, 14);
+      ctx.lineTo(5, 12);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = css(shade(col, 0.7));
+      for (let y = 12; y < 26; y += 4) for (let x = 10 + ((y / 4) % 2) * 2; x < 22; x += 4) ctx.fillRect(x, y, 3, 1);
+      ctx.fillStyle = 'rgba(255,255,255,0.3)';
+      ctx.fillRect(10, 8, 2, 16);
+      break;
+    }
+    case 'meat':
+      ctx.fillStyle = '#efe6cf';
+      ctx.fillRect(20, 19, 8, 3);
+      ctx.beginPath();
+      ctx.arc(28, 18, 2, 0, Math.PI * 2);
+      ctx.arc(28, 23, 2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = css(col);
+      ctx.beginPath();
+      ctx.ellipse(13, 17, 10, 8, -0.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = css(shade(col, 1.25));
+      ctx.beginPath();
+      ctx.ellipse(11, 14, 5, 3, -0.3, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    case 'fish':
+      ctx.fillStyle = css(col);
+      ctx.beginPath();
+      ctx.ellipse(14, 16, 10, 5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(23, 16);
+      ctx.lineTo(29, 10);
+      ctx.lineTo(29, 22);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = css(shade(col, 1.3));
+      ctx.fillRect(7, 15, 12, 1);
+      ctx.fillStyle = '#111';
+      ctx.fillRect(8, 14, 2, 2);
+      break;
+    case 'hide':
+      ctx.fillStyle = css(col);
+      ctx.beginPath();
+      ctx.moveTo(6, 8);
+      ctx.quadraticCurveTo(16, 4, 26, 8);
+      ctx.lineTo(28, 16);
+      ctx.lineTo(25, 26);
+      ctx.quadraticCurveTo(16, 29, 7, 26);
+      ctx.lineTo(4, 16);
+      ctx.closePath();
+      ctx.fill();
+      ctx.save();
+      ctx.clip();
+      speckle(ctx, T, T, [shade(col, 0.75)], 18, r, 2, 0.6);
+      ctx.restore();
+      break;
+    case 'bone':
+      ctx.save();
+      ctx.translate(16, 16);
+      ctx.rotate(-Math.PI / 4);
+      ctx.fillStyle = css(col);
+      ctx.fillRect(-2.5, -9, 5, 18);
+      for (const y of [-10, 10]) for (const x of [-3, 3]) {
+        ctx.beginPath();
+        ctx.arc(x, y, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = css(shade(col, 0.78));
+      ctx.fillRect(1, -8, 1.5, 16);
+      ctx.restore();
+      break;
+    case 'feather':
+      ctx.save();
+      ctx.translate(16, 16);
+      ctx.rotate(Math.PI / 5);
+      ctx.fillStyle = css(col);
+      ctx.beginPath();
+      ctx.ellipse(0, -2, 5, 12, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = css(shade(col, 0.6));
+      ctx.beginPath();
+      ctx.moveTo(0, -13);
+      ctx.lineTo(0, 14);
+      ctx.stroke();
+      ctx.restore();
+      break;
+    case 'claw':
+      ctx.fillStyle = css(col);
+      ctx.beginPath();
+      ctx.moveTo(8, 26);
+      ctx.quadraticCurveTo(10, 8, 25, 5);
+      ctx.quadraticCurveTo(17, 12, 16, 27);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.4)';
+      ctx.fillRect(12, 14, 2, 8);
+      break;
+    case 'horn':
+      ctx.fillStyle = css(col);
+      ctx.beginPath();
+      ctx.moveTo(6, 26);
+      ctx.quadraticCurveTo(4, 10, 24, 4);
+      ctx.quadraticCurveTo(14, 14, 16, 27);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = css(shade(col, 0.7));
+      for (let k = 0; k < 4; k++) {
+        ctx.beginPath();
+        ctx.moveTo(7 + k * 2, 22 - k * 4);
+        ctx.lineTo(15 + k * 1.5, 24 - k * 5);
+        ctx.stroke();
+      }
+      break;
+    case 'scute':
+      ctx.fillStyle = css(col);
+      ctx.beginPath();
+      ctx.moveTo(16, 4);
+      ctx.lineTo(27, 12);
+      ctx.lineTo(23, 27);
+      ctx.lineTo(9, 27);
+      ctx.lineTo(5, 12);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = css(shade(col, 1.3));
+      ctx.beginPath();
+      ctx.moveTo(16, 8);
+      ctx.lineTo(21, 14);
+      ctx.lineTo(16, 22);
+      ctx.lineTo(11, 14);
+      ctx.closePath();
+      ctx.fill();
+      break;
     default:
       if (blockArt) {
         const s = Math.min(T / blockArt.width, T / blockArt.height) * 0.95;

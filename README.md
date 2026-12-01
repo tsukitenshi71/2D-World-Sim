@@ -28,15 +28,27 @@ The world keeps running when the browser is closed. `Stop AI World.bat` saves an
 | Inventory & crafting | E | 🎒 |
 | Hotbar | 1–0, mouse wheel | tap slot |
 | Zoom / world map | Ctrl+wheel, +/−, M | pinch, 🗺 |
+| Kingdom & rival tribes | K or 👑 | 👑 |
+| Skills | L or ✦ | ✦ |
 
 **Adventure / Observer** (top bar) switches between playing your character and flying freely over the world.
 
 ## How the world works
-- Surface: biomes from climate (snowfields, taiga, forest, meadows, swamp, savanna, desert, jungle), lakes, rivers, ocean, mountains.
-- Below: **Upper Caverns → Deep Caverns → Magma Depths**. Craft a **ladder** (8 wood) and place it to dig down; ladders also exist naturally near mountains.
-- Tools have tiers: copper → iron → gold. Deeper ores need better pickaxes. Smelt ore into bars at a **furnace**; most tools are made at a **workbench**.
-- Health, stamina (running, swinging) and hunger (eat fruit, berries, mushrooms, cooked food). If you die you respawn and keep your items.
-- Day/night with real light: carry or place torches; crystals, lava and glowcaps glow underground.
+- **The cycle.** One in-game day lasts 15 real minutes; a year is 364 days. You and four AI rival tribes are born into the world
+  together. The rivals grow on their own. **After 7 years all four attack the players' alliance.** Wipe every rival out and the
+  world rises into the next era; if the alliance falls, the world is destroyed and starts again. Either way the world closes for
+  an era-change maintenance window (3 days by default, `eraMaintenanceHours` in `config.json`).
+- **Eras follow Earth's history:** 1 Age of Dinosaurs on Pangaea → 2 Continents Divide → 3 Ice Age → 4 First Farmers → …
+  Each era has its own map shape, plants and animals. Winning carries your character, skills and belongings into the next era.
+- **The alliance.** Bring wood, stone, food and creature parts to the **Alliance Hearth** near the world spawn (open the
+  inventory there) and order huts, gathering grounds, workshops, war camps, palisades, watchtowers, warriors and research
+  from the Kingdom screen (K).
+- **Creatures.** Herds of plant eaters, pack hunters, apex predators, giant bugs in caves, fish and crocodiles in the water,
+  and six regional bosses. Some sleep at night, some only come out at night. Hunting gives meat, hide, bone, claws, horns and
+  trophies for stone-age weapons and armour.
+- **Skills.** Gathering, hunting, crafting, building and survival level up as you play; spend points on perks (L).
+- Below ground: **Upper Caverns → Deep Caverns → Magma Depths**. Place a **ladder** to dig down. Metal tools only appear in later eras.
+- Health, stamina and hunger; day/night with real light (torches, crystals, lava, glowcaps).
 
 ## Multiplayer (this release)
 Open more browser tabs/windows on the host computer — each is its own character in the same world.

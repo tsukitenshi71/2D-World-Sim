@@ -20,6 +20,8 @@ Claude builds the game; the game itself must never need Claude or any language m
   Worlds store id palettes and remap on load.
 - AI (NPCs, creatures, civilizations, bosses) must be conventional game AI (behaviour trees / utility / GOAP / FSM). LLM integrations, if ever added, are optional dev tools, off by default.
 - Keep big outputs in `reports/` or `data/logs/`. Back up user config before changing it. `legacy/` is archived code: don't build on it without porting.
+- Era loop: `shared/sim/realm.ts` (pure, seeded) + `shared/sim/director.ts` (binds Game ↔ Realm). Creatures: `shared/game/creatures.ts`.
+- Every shipped image needs credit + license (species `sprite`) and a row in `content/packs/core/art/CREDITS.md`.
 
 ## Definition of done
 Tests + typecheck green, build passes, playtest green for UI changes (screenshots inspected), PROJECT_STATE.md updated.

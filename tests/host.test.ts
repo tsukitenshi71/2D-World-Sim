@@ -127,3 +127,29 @@ test('the world clock runs with nobody connected; REST works', async () => {
   assert.equal(exp.status, 200);
   assert.equal((await fetch(`${base}/api/worlds`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: '' }) })).status, 400);
 });
+
+test('players receive creatures and the realm; a won war advances the world to the next era with characters kept', async () => {
+  const c = connect();
+  await c.send({ type: 'join', key: 'era-key-1234', name: 'Victor' });
+  const realm = await c.waitFor(() => c.json.find((m) => m.type === 'realm'));
+  assert.equal(realm.realm.era, 1);
+  assert.equal(realm.realm.factions.length, 5);
+  await c.send({ type: 'view', z: 0, chunks: Array.from({ length: 16 }, (_, k) => k) });
+  await c.waitFor(() => c.json.find((m) => m.type === 'creatures'));
+  // finish the war in the players' favour and let the (zero-length) maintenance end
+  const r = host.director.realm;
+  for (const f of r.rivals) {
+    f.alive = false;
+  }
+  r.state.phase = 'war';
+  r.state.warStartDay = 0;
+  (r as unknown as { finish(o: string, d: number, ctx: object, out: unknown[]): void }).finish('advance', 0, { now: Date.now() - 10, maintenanceMs: 0 }, []);
+  host.save('manual');
+  const oldId = host.meta.id;
+  await c.waitFor(() => host.meta.id !== oldId && !host.busy, 20000);
+  assert.equal(host.director.era, 2);
+  assert.equal(host.meta.params.era, 2);
+  assert.match(host.meta.name, /Continents Divide/);
+  assert.ok(store.loadPlayer(host.meta.id, 'era-key-1234'), 'the character moved to the new world');
+  c.ws.close();
+});

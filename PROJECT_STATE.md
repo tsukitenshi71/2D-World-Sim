@@ -1,6 +1,6 @@
 # Project state
 
-_Last updated: Milestone 1 complete (layered top-down block world). Earlier top-down/pixel/realistic prototypes are archived in `legacy/`._
+_Last updated: Milestone 2a (era loop, dinosaurs, kingdom and war). Earlier prototypes are archived in `legacy/`._
 
 ## Milestone 1 — verified
 | Area | Verified by |
@@ -19,20 +19,39 @@ _Last updated: Milestone 1 complete (layered top-down block world). Earlier top-
 
 Latest: 23/23 tests, 21/21 playtest checks. Benchmarks: `reports/benchmark.md` (16-player physics step 0.003 ms; 1024² world gen 2.3 s).
 
-## Bestiary — era 1 (Age of Dinosaurs) in the registry
+## Milestone 2a: the era loop, living dinosaur world, kingdom and war (verified)
+| Area | Verified by |
+|---|---|
+| Calendar: 1 day = 15 real minutes, 4 × 91-day seasons (364-day year), so a 7-year cycle is ~26.5 real days | tests/protocol.test.ts |
+| Era 1 map is Pangaea (C-shaped supercontinent around the Tethys Sea in a world ocean); era 2 splits it (Atlantic rift); era 3+ modern-style continents | tests/worldgen.test.ts (one landmass ≥ 85 % of land, open Tethys) |
+| Era-1 flora: tree ferns, cycads, araucaria, ginkgo, horsetails, ferns; fern-moss ground; no grass/flowers/oaks before they evolved | tests/worldgen.test.ts, screenshots |
+| 55 era-1 creatures (47 picked in the swipe decks, plus legacy fish species) + 6 regional bosses (River King, Pack Alpha, Centipede Queen, Herd Matriarch, Bank Shadow, White Tyrant) and the T-rex | tests/species.test.ts |
+| Creature AI (`shared/game/creatures.ts`): spawning by era/biome/level/water/time of day; utility state machine per role and temper (graze, herd, flee, hunt players/prey, pack alerts, sleep, nocturnal, aquatic, flying); juveniles and alphas; bosses at lairs far from spawn, respawn after 120 days; LOD freeze/despawn | tests/creatures.test.ts |
+| Combat both ways: weapons (damage/speed/reach), armour (defense), loot to inventory, hunting XP; safe zone around the Alliance Hearth | tests/creatures.test.ts |
+| Stone-age gear: 11 weapons, 6 armours, stone/mandible tools from dinosaur and bug parts; metal recipes locked until era 4; stone starter kit | tests/game.test.ts |
+| Skill tree: 5 branches (gathering, hunting, crafting, building, survival), XP → levels → points → 18 perks | tests/creatures.test.ts, Skills screen |
+| Realm (`shared/sim/realm.ts`, `director.ts`): players' alliance with stockpile + 8 project types; 4 AI rival tribes with personalities and a utility AI; 7-year war with daily battles and rival war beasts; all rivals wiped out → next era, alliance falls → reset to era 1; era-change maintenance (default 72 h) | tests/realm.test.ts, tests/host.test.ts (full era change on a live host) |
+| UI: war countdown pill, Kingdom screen (alliance, orders, rival tribes, chronicle), Skills screen, armour + hearth giving in the inventory, maintenance overlay; creature sprites with bob/breathe/lunge/hit flash, health bars, boss nameplates | playtest + screenshots |
 
-- 23 era 1 species in `content/packs/core/pack.json`, picked by the player in the "Animal Draft" swipe deck: 6 apex hunters
-  (T-rex is the era boss), predators, pack hunters, small hunters/scavengers, 7 plant eaters (apatosaurus herds, chasmosaurus…),
-  plus fish. Crab is waiting for redrawn art.
-- Species schema gained `eras`, `role`, `boss`, `aquatic`, `nocturnal`, `group`, `period`, `lengthM`, `sprite` (image + layout +
-  facing + credit/license/source) and `drops`; habitats, prey and drops are cross-checked. The 8 older mammals are tagged eras 3–4.
-- Sprites live in `content/packs/core/art/creatures/` with `art/CREDITS.md` (CC BY-SA 3.0). 19 new materials/foods
-  (meat, hide, bones, feathers, claws, horns, scutes, rex tooth…) and two furnace recipes.
-- Not yet: creatures are registry data only — spawning, AI behaviour and in-game sprite rendering come with Milestone 2.
-  The dinosaur art is one side pose each; walk/attack animation frames still need drawing. New items use placeholder icons.
+Latest: 38/38 tests, 21/21 playtest checks. Creature AI: 261 creatures around 8 players on a 512² world cost 0.107 ms per 30 Hz step.
+
+Balance reference (no players): at year 7 each rival has ~350 people, ~155 warriors, tech ~10 (attack ~240 each, ~1000 total);
+an alliance with no player effort has 12 people and loses on the first war day.
+
+### Art sources
+- Creatures: Cataclysm: DDA community tilesets (MShockXotto+, UltimateCataclysm; CC BY-SA 3.0) and Stendhal (CC BY / CC BY-SA),
+  credited in `content/packs/core/art/CREDITS.md` and on every species. Bosses reuse those sprites scaled and tinted.
+- Era-1 plants are painted in code (`client/src/render/prehistoric.ts`) at native pixel scale with outlines; no open-licensed
+  prehistoric flora of matching quality was reachable.
+- The player character is still the old procedural sprite: character redesign was deferred by the player until after animals.
 
 ## Known gaps / next
-- No creatures, NPCs, combat, farming growth, liquids flow or weather yet (Milestones 2–5).
+- Character art redesign (LPC layered sprites were evaluated; player wants the redesign after animals).
+- Creature sprites are single poses (procedural motion only); walk/attack frames, eggs/nests, babies following parents not done.
+- Famous dinosaurs without open art yet: triceratops, stegosaurus, ankylosaurus, pterosaurs, sea reptiles (must be drawn).
+- Rival tribes are abstract (no visible camps/NPC villagers yet); the war on the map is fought by rival war beasts.
+- Farming growth, taming/mounts, liquids flow, weather and seasons' effects on wildlife still to do.
+- New items use placeholder icons.
 - Remote/LAN multiplayer and permissions not yet exposed (host binds 127.0.0.1).
 - Content Studio UI not built (content packs are edited as JSON for now).
 - Renderer measured only on a software GPU here (12–30 fps); confirm on the RTX 3060 and a phone.

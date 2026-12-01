@@ -460,7 +460,8 @@ export class Game {
       p.nextSwing = this.now + 220;
       if (item.id === 'ladder') return this.placeLadder(p, x, y, s!);
       if (item.places) {
-        if (blk) return { ok: false, error: 'Something is already there' };
+        // low plants (ferns, tall grass) are simply cleared away by building on them
+        if (blk && (this.reg.solid[blk] || bdef.durability > 1)) return { ok: false, error: 'Something is already there' };
         if (w.liquid[i]! > 128) return { ok: false, error: 'Cannot build in water' };
         const nb = this.reg.blockIdx(item.places)!;
         if (this.reg.solid[nb] && this.bodyOverlaps(x, y, p.z)) return { ok: false, error: 'Someone is standing there' };

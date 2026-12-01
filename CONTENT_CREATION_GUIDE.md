@@ -45,5 +45,24 @@ rivers, and `caves`: an ordered list of cave levels with `floor`, `rock`, `openn
 Creature definitions (used from Milestone 2): `art`, `size`, `diet`, `prey`, `habitats` (biome ids), `speed`, life cycle,
 `herd`, `temperature`, `density`, `maxPopulation`, `senseRange`.
 
+### Species fields added for the living world
+`eras` (list; omit = every era), `role` (apex, predator, pack_hunter, small_hunter, scavenger, grazer, giant_grazer, ambient,
+aquatic), `temper` (passive, defensive, territorial, aggressive), `boss`, `aquatic`, `nearWater`, `flying`, `nocturnal`,
+`levels` (0 = surface, 1.. caves), `group` ([min, max] spawn group), `period`, `lengthM`, `drops` ([{item, count, chance}]) and
+`sprite` ({image, layout "single" | "grid3x4", facing, shadow, scale, tint, credit, license, source}). Every shipped image needs
+credit + license and a row in `art/CREDITS.md` (the test suite enforces it).
+
+## Items: weapons and armour
+`weapon: {damage, speed, reach}` and `armor: {defense, warmth}`. Damage taken is multiplied by 20 / (20 + defense).
+Recipes take `minEra` (metal tools are era 4+).
+
+## Skills
+`skills: [{id, name, description, branch, cost, level, requires, effects, tier}]` with branches gathering, hunting, crafting,
+building, survival. Effects: gatherSpeed, damage, maxHp, maxStamina, hungerRate, defense, yieldChance, craftRefund, regen,
+tameChance (fractions add up across learned skills).
+
+## Era-specific worlds
+Biome features take `eras: [..]`; biomes take `eraFloors: [{era, floor}]`.
+
 ## Saved worlds and changing packs
 Worlds keep the id lists they were made with; removed blocks become empty, removed floors fall back. Adding content never breaks saves.

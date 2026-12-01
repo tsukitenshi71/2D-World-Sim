@@ -1,0 +1,13 @@
+spritekiln: 1
+name: matriarch
+extends: ../trike/trike.yaml
+camera: {pitch: 30, scale: 0.03, center: [0, 0.9, 0]}
+shadow: {rx: 36, ry: 12, alpha: 120}
+brief:
+  summary: the Herd Matriarch, an ancient giant horned queen with ash-dark scarred hide, a gilded frill and ember eyes
+  must_keep: [three horns, wide gilded frill, huge size]
+materials:
+  body: {ramp: ash}
+  belly: {ramp: rexb}
+  frill: {ramp: gold}
+  eye: {ramp: ember, emissive: true, band: 3}

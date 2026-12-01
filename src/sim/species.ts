@@ -63,7 +63,7 @@ export const SPECIES: Species[] = [
     habitat: ['ocean'], aquatic: true, rarity: 0.4, legendary: true, prey: ['para'], foods: ['raw_fish'], tame: 'none', tameEffort: 0, jobs: [],
     lifespanDays: 99999, adultDays: 1, litter: [0, 0], gestDays: 0, drops: [['trophy_serpent', 1, 1], ['scale', 6, 10], ['raw_fish', 4, 8], ['relic_shard', 0, 2, 0.5]], xp: 160, sense: 10,
     lore: 'A shadow under the waves. It drags swimmers into the deep. Its scales turn spears.' },
-  { id: 'matriarch', name: 'Herd Matriarch', sprite: 'trike', size: 0.85, hp: 700, speed: 2.8, dmg: 32, reach: 2.2, atkMs: 1400, armor: 6, diet: 'herbivore', temper: 'territorial', social: 'solitary', groupSize: [1, 1],
+  { id: 'matriarch', name: 'Herd Matriarch', sprite: 'matriarch', size: 0.85, hp: 700, speed: 2.8, dmg: 32, reach: 2.2, atkMs: 1400, armor: 6, diet: 'herbivore', temper: 'territorial', social: 'solitary', groupSize: [1, 1],
     habitat: [], rarity: 0, foods: [], tame: 'none', tameEffort: 0, jobs: [], boss: true,
     lifespanDays: 99999, adultDays: 1, litter: [0, 0], gestDays: 0, drops: [['trophy_matriarch', 1, 1], ['frill_shield', 1, 1, 0.5], ['egg_trike', 1, 2], ['horn', 3, 5], ['relic_shard', 2, 4]], xp: 300, sense: 9,
     lore: 'Ancient queen of the horned herds, sealed under the mountain by a clan long gone. Her charge cracks stone.' },

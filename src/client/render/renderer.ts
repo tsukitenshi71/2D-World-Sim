@@ -27,6 +27,7 @@ export interface RenderOpts {
   crack?: { x: number; y: number; z: number; stage: number } | null;
   weather?: { rain: number; snow: number; fog: number; storm: number };
   highlightDecor?: { x: number; y: number; z: number } | null;
+  focus?: { x: number; y: number; z: number } | null; // the player: tall things in front of it fade
 }
 
 export class Renderer {
@@ -283,6 +284,12 @@ export class Renderer {
     if (!f) return;
     this.stats.decor++;
     const b = this.b;
+    let faded = false;
+    if (def.tall && o.focus && x + y > Math.floor(o.focus.x) + Math.floor(o.focus.y) && x + y < Math.floor(o.focus.x) + Math.floor(o.focus.y) + 7) {
+      const fp = iso(o.focus.x, o.focus.y, o.focus.z + 1);
+      const fx = fp.sx + this.ox, fy = fp.sy + this.oy;
+      if (Math.abs(fx - sx) < f.w * 0.5 + 6 && fy > sy - f.ay - 10 && fy < sy) { b.globalAlpha = 0.4; faded = true; }
+    }
     const hl = o.highlightDecor && o.highlightDecor.x === x && o.highlightDecor.y === y && o.highlightDecor.z === z;
     if (def.sway) {
       // sway: top part shifts by whole pixels (keeps the pixel grid intact)
@@ -293,6 +300,7 @@ export class Renderer {
       b.drawImage(f.img, f.x, f.y + split, f.w, f.h - split, fx, fy + split, f.w, f.h - split);
       b.drawImage(f.img, f.x, f.y, f.w, split, fx + dx, fy, f.w, split);
     } else draw(b, f, sx, sy);
+    if (faded) b.globalAlpha = 1;
     if (hl) { b.globalAlpha = 0.35 + Math.sin(t * 6) * 0.15; b.globalCompositeOperation = 'lighter'; draw(b, f, sx, sy); b.globalCompositeOperation = 'source-over'; b.globalAlpha = 1; }
     if (def.name === 'campfire') this.flame(sx, sy - 4, t, x);
     if (def.name === 'torch') this.flame(sx, sy - 22, t, x, 0.6);

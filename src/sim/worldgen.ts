@@ -62,6 +62,13 @@ export function generateWorld(o: GenOptions): World {
   }
   const hInt = new Int16Array(N);
   for (let i = 0; i < N; i++) hInt[i] = Math.max(1, Math.min(H - 6, Math.round(hf[i])));
+  // remove needle spikes: a column far above all four neighbours is cut down to a 1-block step
+  for (let pass = 0; pass < 2; pass++) for (let y = 1; y < D - 1; y++) for (let x = 1; x < W - 1; x++) {
+    const i = y * W + x;
+    const m = Math.max(hInt[i - 1], hInt[i + 1], hInt[i - W], hInt[i + W]);
+    const m2 = Math.min(hInt[i - 1], hInt[i + 1], hInt[i - W], hInt[i + W]);
+    if (hInt[i] > m + 1 || (hInt[i] > m2 + 4 && hInt[i] >= m)) hInt[i] = Math.min(hInt[i], m + 1, m2 + 3);
+  }
 
   // ---------------------------------------------------------------- rivers
   const water = new Int16Array(N).fill(-1); // water surface level per column (-1 none)
@@ -333,7 +340,7 @@ function topBlock(b: Biome, cliff: boolean, x: number, y: number, seed: number, 
     case 'wetland': return n > 0.3 ? g.mud : g.marsh;
     case 'desert': return n > 0.35 ? g.rsand : g.sand;
     case 'volcanic': return n > 0.0 ? g.ash : g.basalt;
-    case 'snow': return n > 0.6 ? g.ice : g.snow;
+    case 'snow': return cliff ? g.stone : n > 0.6 ? g.ice : g.snow;
     case 'mountain': return n > 0.25 ? g.stone : n > -0.2 ? g.grass : g.gravel;
     default: return n > 0.5 ? g.dry : g.grass;
   }

@@ -81,12 +81,44 @@ export class Realm {
       intel: CIV_DEFS.map(() => ({ army: 0, tech: 0, pop: 0, seen: -1 })), alive: true, warScore: 0, legacy: [], memory: { wars: [], lastPriorities: {} }, focus: null,
     }));
     for (const civ of this.civs) {
+      this.clearing(g, civ, 8);
       const n = civ.id === 0 ? 5 : 8;
       for (let k = 0; k < n; k++) this.birth(g, civ, null, null, 16 + this.rng.int(25));
       this.buildAt(g, civ, 'campfire', 2, 1);
       this.buildAt(g, civ, 'totem', 0, -2);
-      if (civ.id !== 0) { this.buildAt(g, civ, 'hut', 3, 2); this.buildAt(g, civ, 'banner', -2, 1); }
+      // every clan starts as a small camp: shelter, a work area, a few plots, light
+      const layout: [string, number, number][] = [['hut', -4, -1], ['workbench', 3, -2], ['tanning_rack', 4, 2], ['banner', -2, 2], ['torch', 2, 3], ['torch', -3, -3], ['chest', 1, -3], ['bed', -2, -4]];
+      if (civ.id !== 0) layout.push(['hut', 4, 4], ['watchtower', -6, 4]);
+      for (const [k, ox, oy] of layout) this.buildAt(g, civ, k, ox, oy);
+      for (let i = 0; i < 6; i++) {
+        const x = Math.floor(civ.home[0] + 5 + (i % 3)), y = Math.floor(civ.home[1] - 1 + Math.floor(i / 3));
+        const w = g.world; if (!w.inside(x, y)) continue;
+        const z = w.groundAt(x, y);
+        if (Math.abs(z + 1 - civ.home[2]) > 1 || w.liquid(x, y, z + 1)) continue;
+        const d = w.decorAt(x, y, z + 1); if (d && DECOR[d].tags) continue;
+        w.set(x, y, z, bid('farmland')); w.setDecor(x, y, z + 1, did(`crop_${['grain', 'berry', 'tuber'][i % 3]}_${1 + (i % 3)}`));
+        civ.buildings.push({ kind: 'crop', x, y, z: z + 1, hp: 10 });
+      }
+      for (const [ox, oy] of [[7, -2], [7, -1], [7, 0], [7, 1], [7, 2]]) this.buildAt(g, civ, 'fence', ox + 1, oy);
       this.history.record(g, 'founding', `The ${civ.name} made their first fire.`, { x: civ.home[0], y: civ.home[1] });
+    }
+  }
+
+  /** Settlers clear trees and level small bumps around their fire (keeps their wood). */
+  clearing(g: Game, civ: Civ, r: number) {
+    const w = g.world, [hx, hy, hz] = civ.home;
+    for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+      if (dx * dx + dy * dy > r * r) continue;
+      const x = Math.floor(hx + dx), y = Math.floor(hy + dy); if (!w.inside(x, y)) continue;
+      const top = w.surface(x, y);
+      if (BLOCKS[w.get(x, y, top)].liquid) continue;
+      const d = w.decorAt(x, y, top + 1);
+      if (d && (DECOR[d].tall || DECOR[d].solid) && !DECOR[d].tags) { w.setDecor(x, y, top + 1, 0); civ.stock.wood = (civ.stock.wood ?? 0) + 3; }
+      // level single-block bumps and dips near the centre
+      if (dx * dx + dy * dy <= (r - 3) * (r - 3)) {
+        if (top === hz) { const b = w.get(x, y, top - 1); w.set(x, y, top, 0); w.set(x, y, top - 1, b); w.setDecor(x, y, top + 1, 0); }
+        else if (top === hz - 2) { w.set(x, y, top + 1, w.get(x, y, top)); }
+      }
     }
   }
 

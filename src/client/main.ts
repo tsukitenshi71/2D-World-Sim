@@ -115,7 +115,8 @@ function begin(s: Session) {
   hud.mode = () => mode;
   fxSeen = s.ready ? s.game.fx.length : 0;
   if (!(window as unknown as { __loop: boolean }).__loop) requestAnimationFrame(loop);
-  (window as unknown as { __ready: boolean; __session: Session }).__ready = true;
+  (window as unknown as { __ready: boolean; __session: Session; __renderer: Renderer }).__ready = true;
+  (window as unknown as { __renderer: Renderer }).__renderer = renderer;
   (window as unknown as { __session: Session }).__session = s;
   addEventListener('beforeunload', () => s.close());
   setTimeout(() => hud.banner('Riverstone Camp', 'Spring, Year 1 of the Dinosaur Era'), 400);
@@ -361,6 +362,7 @@ function frame(s: Session, dt: number, t: number) {
     time: t, dayLight: g.daylight(), sunset: g.sunset(), cutZ, crack,
     cursor: hover && mode !== 'spectator' && (!p || g.inReach(p, hover.x, hover.y, hover.z)) && !hover.decor ? hover : null,
     highlightDecor: hover?.decor ? hover : null,
+    focus: p && mode === 'adventure' ? p : null,
     weather: lowFx ? undefined : { rain: g.weather.rain, snow: g.weather.snow, fog: g.weather.fog, storm: g.weather.storm },
   });
   // fx overlay (into the low-res buffer, then re-present)
